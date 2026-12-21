@@ -1,0 +1,91 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: doserelay
+      POSTGRES_USER: doserelay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "doserelay", "-d", "doserelay"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    profiles: [app]
+    build: {context: backend, target: local}
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/doserelay
+      SPRING_PROFILES_ACTIVE: migrate,demo
+      API_DB_PASSWORD: ${API_DB_PASSWORD:-}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:-}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    profiles: [app]
+    build: {context: backend, target: local}
+    environment:
+      POSTGRES_PASSWORD: ${API_DB_PASSWORD:-}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/doserelay
+      SPRING_PROFILES_ACTIVE: api
+      SERVER_ADDRESS: 0.0.0.0
+      OFFER_SECONDS: ${OFFER_SECONDS:-300}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8090/api/v1/ops/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 768m
+  worker:
+    profiles: [app]
+    build: {context: backend, target: local}
+    environment:
+      POSTGRES_PASSWORD: ${WORKER_DB_PASSWORD:-}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/doserelay
+      SPRING_PROFILES_ACTIVE: worker
+      OFFER_SECONDS: ${OFFER_SECONDS:-300}
+    depends_on:
+      api: {condition: service_healthy}
+    mem_limit: 512m
+  web:
+    profiles: [app]
+    build: {context: frontend, target: local}
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:8080"]
+
+  prometheus:
+    profiles: [monitor]
+    image: prom/prometheus:v3.5.0
+    ports: ["127.0.0.1:9090:9090"]
+    secrets: [operator_password]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+  grafana:
+    secrets: [grafana_password]
+    profiles: [monitor]
+    image: grafana/grafana:12.3.2
+    ports: ["127.0.0.1:3001:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./monitoring/datasource.yml:/etc/grafana/provisioning/datasources/doserelay.yaml:ro
+      - ./monitoring/dashboards.yml:/etc/grafana/provisioning/dashboards/doserelay.yaml:ro
+      - ./monitoring/operations.json:/var/lib/grafana/dashboards/operations.json:ro
+volumes:
+  pgdata:
+secrets:
+  grafana_password:
+    environment: GRAFANA_PASSWORD
+  operator_password:
+    environment: DEMO_PASSWORD

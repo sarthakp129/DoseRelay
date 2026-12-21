@@ -1,0 +1,115 @@
+package in.doserelay;
+
+import static org.springframework.http.HttpStatus.*;
+
+import java.time.*;
+import java.util.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.web.server.ResponseStatusException;
+
+@Repository
+class Directory {
+  private final JdbcTemplate db;
+
+  Directory(JdbcTemplate db) {
+    this.db = db;
+  }
+
+  List<Map<String, Object>> clinics(String q) {
+    return db.queryForList(
+        """
+        SELECT id,name,district,location FROM clinics
+        WHERE concat_ws(' ',name,district,location) ILIKE '%'||?||'%' ORDER BY name LIMIT 100
+        """,
+        q);
+  }
+
+  List<Map<String, Object>> drives(Account user, String q, LocalDate day) {
+    return db.queryForList(
+        """
+SELECT d.*, c.name,c.location,c.district, d.capacity-count(e.id) remaining,
+d.published_at IS NOT NULL AND clock_timestamp()>=opens_at AND clock_timestamp()<cutoff_at AS open
+FROM vaccination_drives d JOIN clinics c ON c.id=d.clinic_id
+LEFT JOIN appointment_entries e ON e.drive_id=d.id AND e.state IN ('CHECKED_IN','OFFERED','CONFIRMED')
+WHERE ((?='STAFF' AND d.clinic_id=?) OR (?='RESIDENT' AND d.published_at IS NOT NULL AND starts_at>now()))
+AND concat_ws(' ',name,district,location) ILIKE '%'||?||'%'
+AND (?::date IS NULL OR (starts_at AT TIME ZONE 'Asia/Kolkata')::date=?)
+GROUP BY d.id,c.id ORDER BY d.starts_at DESC LIMIT 100
+""",
+        user.role(), user.clinic(), user.role(), q, day, day);
+  }
+
+  UUID create(Account user, Api.Draft draft) {
+    if (!draft.opens().isBefore(draft.cutoff()) || draft.cutoff().isAfter(draft.start()))
+      throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+    return db.queryForObject(
+        """
+        INSERT INTO vaccination_drives(clinic_id,capacity,opens_at,cutoff_at,starts_at)
+        VALUES (?,?,?,?,?) RETURNING id
+        """,
+        UUID.class,
+        user.clinic(),
+        draft.capacity(),
+        draft.opens(),
+        draft.cutoff(),
+        draft.start());
+  }
+
+  void publish(Account user, UUID drive) {
+    if (db.update(
+            """
+            UPDATE vaccination_drives SET published_at=clock_timestamp()
+            WHERE id=? AND clinic_id=? AND published_at IS NULL AND cutoff_at>clock_timestamp()
+            """,
+            drive,
+            user.clinic())
+        != 1) throw new ResponseStatusException(CONFLICT);
+  }
+
+  List<Map<String, Object>> entries(Account user, UUID drive) {
+    if (drive != null
+        && !db.queryForObject(
+            "SELECT EXISTS(SELECT FROM vaccination_drives WHERE id=? AND clinic_id=?)",
+            Boolean.class,
+            drive,
+            user.clinic())) throw new ResponseStatusException(NOT_FOUND);
+    return db.queryForList(
+        """
+SELECT e.id,e.drive_id,e.state,e.created_at,e.expires_at,c.name,d.starts_at,
+CASE WHEN state='WAITING' THEN (SELECT count(*) FROM appointment_entries w
+  WHERE w.drive_id=e.drive_id AND w.state='WAITING' AND w.queue_no<=e.queue_no) END AS position
+FROM appointment_entries e JOIN vaccination_drives d ON d.id=e.drive_id JOIN clinics c ON c.id=d.clinic_id
+WHERE (e.resident_id=? AND ?='RESIDENT') OR (d.clinic_id=? AND d.id=?)
+ORDER BY e.queue_no DESC
+""",
+        user.id(),
+        user.role(),
+        user.clinic(),
+        drive);
+  }
+
+  List<Map<String, Object>> inbox(Account user) {
+    return db.queryForList(
+        """
+        SELECT h.id,h.entry_id,h.to_state,h.changed_at,c.name FROM notification_inbox n
+        JOIN appointment_history h ON h.id=n.event_id JOIN appointment_entries e ON e.id=h.entry_id
+        JOIN vaccination_drives d ON d.id=e.drive_id JOIN clinics c ON c.id=d.clinic_id
+        WHERE n.resident_id=? ORDER BY h.changed_at DESC LIMIT 100
+        """,
+        user.id());
+  }
+
+  Map<String, Object> metrics() {
+    return db.queryForMap(
+        """
+SELECT count(*) FILTER (WHERE published_at IS NULL) pending,
+  count(*) FILTER (WHERE published_at IS NULL AND attempts>=8) failed,
+  coalesce(extract(epoch FROM now()-min(created_at) FILTER (WHERE published_at IS NULL)),0)::int oldest_seconds,
+  (SELECT count(*) FROM appointment_entries WHERE state='OFFERED') offered,
+  (SELECT count(*) FROM appointment_entries WHERE state='WAITING') waiting,
+  (SELECT count(*) FROM appointment_history WHERE from_state='OFFERED' AND to_state='CONFIRMED') recovered
+FROM outbox_events
+""");
+  }
+}

@@ -1,0 +1,103 @@
+# Local evidence
+
+These are measurements from the uncommitted DoseRelay working tree based on
+577c735. That commit alone does not contain the code. No external systems were
+load tested. Changes during development and other processes sharing the host
+make these observations unsuitable for a production capacity or uptime claim.
+
+## Reproduce
+
+Build both projects as in README. Use the Docker daemon on an authorized local
+machine. The runner creates a new randomly named project with its own database,
+two API containers, one worker, Nginx and k6. It needs ports 16435 and 13001.
+It removes its own test volume on exit. Run one at a time.
+
+```bash
+scripts/race.sh 100
+scripts/race.sh 500
+RECOVERY=1 COMPARE=1 scripts/race.sh 100
+REVERSE=1 COMPARE=1 scripts/race.sh 100
+scripts/failed-release.sh
+```
+
+The last command needs the normal local stack on port 3000. It runs an isolated
+candidate without networking and checks the incumbent before and after.
+Use scripts/e2e.sh for a real database restart and backend ./mvnw clean verify
+for transactional races including 20 concurrent requests with one key.
+
+## HTTP allocation
+
+Linux amd64, shared host cgroup quota 4 CPUs and 32 GiB, Docker 29, Java 21,
+PostgreSQL 17 Alpine default settings, five JDBC connections per API, synthetic
+500-account seed, k6 1.5.0. Compose requested 768 MiB per API and 512 MiB for
+the worker. Rootless Docker reported shared memory so per-container limits and
+usage could not be verified. During 141 seconds overlapping the 500-user run,
+the entire cgroup averaged 1.46 CPU cores and peaked at 16.62 GiB including
+cache and concurrent work. This is not an application-only resource measurement.
+
+Each virtual user logged in first, then waited for a shared start time. One
+booking per user went directly to the API service via Docker DNS. These bursts
+exclude the Nginx login limit. Exact balancing by replica was not instrumented.
+The first two runs shared a lab database on separate drives. The third ran in a
+fresh project after removing a repeated capacity count. The preparation delay
+was 35 seconds for 100 users and 120 seconds for 500 (runner default now 160).
+Whole-run throughput includes authentication, reads and idle time.
+
+| VUs / seats | Confirmed / waiting | Booking p95 / p99 | Failed HTTP / total | Total HTTP/s | Elapsed |
+|---|---|---|---|---|---|
+| 100 / 1 | 1 / 99 | 819.41 / 836.47 ms | 0 / 501 | 13.95 | 35.9 s |
+| 500 / 100 | 100 / 400 | 2160 / 2180 ms | 0 / 2501 | 20.46 | 122.3 s |
+| 100 / 1 repeat | 1 / 99 | 2520 / 2560 ms | 0 / 501 | 13.31 | 37.6 s |
+
+All 700 booking responses were 201. Fixed per-VU runs completed every iteration.
+SQL integrity checks found no over-capacity drives, duplicate active residents or
+history records missing their event. The first 600 entries produced 600 inbox rows.
+The later run overlapped other work. It gives no evidence of a speedup. A p95
+goal of 500 ms is unproven for booking at sustained low load and was missed in
+these bursts. Do not infer peak booking throughput from whole-run HTTP/s.
+
+## Contention
+
+During the 500-user burst, pg_stat_activity samples roughly half a second apart
+showed as many as nine lock waiters. In separate paired experiments 100 residents
+booked one drive of capacity 100 and ten drives of capacity 10. Each arm had a
+common start barrier, with 12 seconds between arms. Both runs completed all
+200 bookings and had 0 failed HTTP requests out of 500 including setup.
+
+| Order | Single drive p95 / p99 | Ten drives p95 / p99 |
+|---|---|---|
+| Single first | 1050 / 1060 ms | 283.80 / 287.56 ms |
+| Ten first | 416.24 / 419.64 ms | 238.79 / 242.89 ms |
+
+The direction agrees with serialization per drive. Two runs cannot separate all
+JVM warmup, CPU and session effects. Preserve FIFO and measure SQL round trips
+under the drive lock before considering finer-grained inventory.
+
+## Controlled incidents
+
+**Pool exhaustion.** A 500-caller service test intermittently failed after
+2003 ms waiting for Hikari. All five connections were occupied and 36 callers
+were waiting in that sample. A waiting writer still occupies a connection.
+Booking now retries transient failures up to three attempts with jitter outside
+the transaction using the original key. The unchanged campaign assertions passed
+on repeat. A sustained overload can still yield 503. Next measure pool acquisition
+time separately from lock wait before tuning limits.
+
+**Worker interruption.** Stopped the worker, cancelled a confirmed seat and
+observed two pending events (cancellation and promotion). Restart to zero backlog
+took 10.842 s including container startup and polling. Inbox delivery resumed.
+A separate integration test reclaims an abandoned lease and deduplicates delivery.
+
+**One API stopped.** Through Nginx, one synthetic session requested drive listings
+at 10, then 25, then 50 arrivals/s over 65 seconds. One replica stopped during the
+ramp, remained stopped for about 15 seconds, and became healthy 11.369 s after
+restart. All 1824 listing checks passed, zero dropped iterations, 0 failures in
+1826 HTTP requests including login, 27.91 HTTP/s. Overall p95 135.38 ms and p99
+367.76 ms. This exercised reads. Booking writes during failover remain untested.
+
+**Database and release failure.** Playwright stopped the isolated database.
+Liveness stayed 200, readiness returned 503, the UI displayed the outage and
+retry recovered after restart. Recovery time was not separately recorded.
+An isolated candidate with an unreachable database exited at startup after
+9.546 s. The old target was ready before and after. This checks startup gating.
+A real deployment rollback remains unverified.
