@@ -15,6 +15,7 @@ It removes its own test volume on exit. Run one at a time.
 ```bash
 scripts/race.sh 100
 scripts/race.sh 500
+WRITE_FAILOVER=1 scripts/race.sh 100
 RECOVERY=1 COMPARE=1 scripts/race.sh 100
 REVERSE=1 COMPARE=1 scripts/race.sh 100
 scripts/failed-release.sh
@@ -121,3 +122,49 @@ and samples showed eight concurrent lock waiters. The shared cgroup averaged
 downloads. Its peak of 32 GiB included filesystem cache. The test database was
 discarded before the entire delivery backlog was observed to drain. Do not use
 these measurements to claim improvements over the earlier runs.
+
+
+## Booking writes during failover
+
+WRITE_FAILOVER=1 uses the one-seat scenario in a disposable stack. Each resident
+logs in through the internal API before the timer starts. The timed phase sends
+100 writes through Nginx at 10 scheduled writes per second. After at least 20
+database commits the runner asks Docker to stop one replica. It verifies that the
+stop finished before the last write. This simulates graceful termination, not an
+abrupt process kill. The client retries a lost response or server error once with
+the same idempotency key. The zero HTTP failure threshold still counts failed
+initial attempts. Client latency includes any retry and backoff.
+
+All race runs now verify the committed entry count and wait up to 60 polling
+iterations for inbox deliveries before tearing down the disposable database.
+
+### Incident · Stalled writes after losing a replica
+
+Two local Spring Boot 4.2.1 replicas, five connections each, one worker and one
+seat. Both runs used 100 synthetic residents. The original application revision
+was 7bf4af9 plus the new test harness. The fix and this experiment are committed
+together. The expectation was that requests would reach the healthy target without
+a user-visible failure.
+
+| Observation | Original proxy | 300 ms upstream connection timeout |
+|---|---:|---:|
+| Committed when replica stopped | 28 | 25 |
+| Failed HTTP attempts including setup | 15 / 516 | 0 / 501 |
+| Booking p95 | about 60 s | 132.74 ms |
+| Booking p99 | about 60 s | 310.02 ms |
+| Total HTTP/s including login and idle barrier | 5.11 | 11.02 |
+| Final confirmed / waiting responses | 1 / 99 | 1 / 99 |
+
+Initially 85 operations committed promptly. Connections to the removed upstream
+stalled while its old address was still in use. Nginx recorded client disconnects
+(499). Fifteen k6 requests timed out at 60 seconds. A bounded retry with the same
+key recovered the responses but the zero-error gate correctly failed.
+
+Set proxy_connect_timeout to 300 ms and limit attempts to two. Nginx can choose
+another target on a connection failure. It cannot replay a POST already sent to
+the backend. The revised k6 client also uses the UI's stricter 15-second timeout.
+The rerun logged upstream connection timeouts but no client failures or retries.
+All 100 bookings completed, SQL invariants passed and all 100 inbox records arrived.
+This threshold is for the local Docker network. Retest it for other networks.
+This was one graceful shutdown during paced traffic, not a production SLA or a
+repeat of the simultaneous 500-user burst.

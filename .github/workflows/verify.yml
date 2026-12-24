@@ -33,6 +33,7 @@ jobs:
       - name: Exercise browser journeys with the runner Chrome installation
         run: command -v google-chrome && CHROMIUM_PATH="$(command -v google-chrome)" scripts/e2e.sh
       - run: tests/deployment/rollback.sh
+      - run: scripts/check-alerts.sh
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.14.3

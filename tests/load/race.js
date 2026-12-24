@@ -5,6 +5,7 @@ import { Trend, Counter } from 'k6/metrics'
 import crypto from 'k6/crypto'
 
 const n = Number(__ENV.USERS)
+const failover = __ENV.WRITE_FAILOVER === '1'
 const base = 'http://api:8090/api/v1'
 const latency = new Trend('allocation_ms',true)
 const confirmed = new Counter('confirmed')
@@ -28,11 +29,21 @@ export default function (start) {
   const bytes=new Uint8Array(crypto.randomBytes(16))
   const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
   const key=hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.*)$/,'$1-$2-$3-$4-$5')
-  const params={headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf(),'Idempotency-Key':key}}
+  const params={timeout:'15s',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf(),'Idempotency-Key':key}}
   if(Date.now()>start) fail('Missed barrier')
-  sleep((start-Date.now())/1000)
-  const res=http.post(base+'/entries',JSON.stringify({driveId:id}),params)
-  latency.add(res.timings.duration)
+  // Log in once via the internal API. Only the timed writes use the reverse proxy.
+  const endpoint = failover ? 'http://web:8080/api/v1/entries' : base+'/entries'
+  if (failover) params.cookies={SESSION:http.cookieJar().cookiesForURL(base+'/entries').SESSION[0]}
+  const due=start+(failover?(__VU-1)*100:0)
+  sleep(Math.max(0,due-Date.now())/1000)
+  const began=Date.now()
+  const body=JSON.stringify({driveId:id})
+  let res=http.post(endpoint,body,params)
+  if (failover && (res.status===0 || res.status>=500)) {
+    sleep(0.25+Math.random()*0.25)
+    res=http.post(endpoint,body,params)
+  }
+  latency.add(failover ? Date.now()-began : res.timings.duration)
   if (!check(res,{'created':r=>r.status===201})) return
   confirmed.add(res.json('state')==='CONFIRMED'?1:0)
   waiting.add(res.json('state')==='WAITING'?1:0)

@@ -1,0 +1,41 @@
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'up{job="doserelay",instance="a"}'
+        values: '1 0 0 0 0 0 0 1'
+      - series: 'doserelay_oldest_seconds{job="doserelay",instance="a"}'
+        values: '0 61 75 90 0 0 0 0'
+      - series: 'doserelay_failed{job="doserelay",instance="a"}'
+        values: '0 1 1 1 1 1 1 0'
+      - series: 'hikaricp_connections_pending{job="doserelay",instance="a"}'
+        values: '0 2 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: DeliveryBehind
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Check worker logs before residents miss offers
+      - eval_time: 75s
+        alertname: DeliveryBlocked
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: Inspect exhausted outbox events and their delivery status
+      - eval_time: 75s
+        alertname: NoDoseRelayScrapes
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: Check API availability, database connectivity and scraper credentials
+      - eval_time: 105s
+        alertname: NoDoseRelayScrapes
+        exp_alerts: []
+      - eval_time: 105s
+        alertname: DeliveryBehind
+        exp_alerts: []
+      - eval_time: 105s
+        alertname: DatabasePoolPressure
+        exp_alerts: []

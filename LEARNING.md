@@ -136,3 +136,21 @@ Evidence-backed resume wording, after you can explain and reproduce the results
   no failed checks while stopping and restarting one replica.
 
 These are local test results. Never describe them as production usage.
+
+## When a dashboard needs attention
+
+Prometheus evaluates monitoring/alerts.yml every 15 seconds. A condition must
+remain true for its configured duration to fire. Run scripts/check-alerts.sh
+to simulate an outage and recovery. The live rules are visible on port 9090
+under Alerts. No external notification service is configured.
+
+| Alert | First investigation |
+|---|---|
+| NoDoseRelayScrapes | Check Prometheus targets, operator credentials, readiness and database health |
+| DeliveryBlocked | Inspect exhausted events and the inbox before considering replay |
+| DeliveryBehind | Check worker logs and queue access. A long delay can consume the offer window |
+| DatabasePoolPressure | Compare database waiters and drive contention before increasing pool size |
+
+The database-backed counters are reported by every API replica. Using max
+avoids counting the same queue twice. A missing scrape can also mean that a
+password changed. Test the service before declaring an outage.

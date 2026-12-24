@@ -69,6 +69,7 @@ services:
     secrets: [operator_password]
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
   grafana:
     secrets: [grafana_password]
     profiles: [monitor]
