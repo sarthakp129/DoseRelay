@@ -42,6 +42,14 @@ same drive waits. Its next query under READ COMMITTED sees the first commit.
 A Java synchronized block would protect only one process. Different drive rows
 can progress independently. The trade-off is visible in BENCHMARKS.md.
 
+Each API has five database connections. If five bookings wait on one busy
+drive, even looking up a signed-in user can stall. A fair Java semaphore lets
+three bookings at a time enter transactions in each API. Other bookings wait up
+to six seconds outside the pool, then get HTTP 503. A retry should reuse the
+same key. Other requests can still consume the remaining connections.
+This limit can slow unrelated drives too. The database lock still protects
+capacity across all replicas. FIFO begins at database queue admission.
+
 1. A commits CONFIRMED. B now sees zero free seats and commits WAITING.
 2. A cancels. The service changes B to OFFERED before releasing the drive lock.
    C cannot take that reserved seat. The queue number records admission order.

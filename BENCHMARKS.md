@@ -15,6 +15,7 @@ It removes its own test volume on exit. Run one at a time.
 ```bash
 scripts/race.sh 100
 scripts/race.sh 500
+WRITE_STEPS=1 scripts/race.sh 500
 WRITE_FAILOVER=1 scripts/race.sh 100
 RECOVERY=1 COMPARE=1 scripts/race.sh 100
 REVERSE=1 COMPARE=1 scripts/race.sh 100
@@ -168,3 +169,30 @@ All 100 bookings completed, SQL invariants passed and all 100 inbox records arri
 This threshold is for the local Docker network. Retest it for other networks.
 This was one graceful shutdown during paced traffic, not a production SLA or a
 repeat of the simultaneous 500-user burst.
+
+## Booking admission under a 500-resident burst
+
+Same local two-API setup as above, Spring Boot 4.2.1, one drive with 100 seats,
+160-second preparation barrier, no booking retries by k6. One run per version.
+The second run used 443d3fc plus the semaphore change in Allocation.java.
+Sampled pg_stat_activity for Lock waits across the disposable database every
+400 ms. Peaks between samples may be higher.
+
+| Metric | 443d3fc | Three booking permits per API |
+|---|---:|---:|
+| Booking successes | 498/500 | 500/500 |
+| Confirmed / waiting in SQL | 100 / 398 | 100 / 400 |
+| Failed HTTP attempts including setup | 2/2501 | 0/2501 |
+| All HTTP requests/s including barrier | 15.26 | 15.33 |
+| Booking p95 / p99 | 3.49 / 3.62 s | 2.92 / 3.03 s |
+| Peak sampled lock waiters | 9 | 5 |
+
+Both passed capacity and uniqueness checks. The first failed the strict request
+and row-count checks. Exact failure statuses were unavailable. Pool pressure
+was a hypothesis. The second passed all checks including 500 inbox rows. The
+burst missed the 500 ms latency target. Repeat before generalizing.
+
+WRITE_STEPS uses fresh authenticated residents on the same drive. It schedules
+100 writes over 10 seconds, 150 over 6 and 250 over 5, with no client retries.
+Check start lag alongside latency. These short steps measure a changing mix
+of confirmations and waitlist writes. They cannot establish sustained capacity.

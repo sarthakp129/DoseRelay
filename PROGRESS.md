@@ -26,7 +26,7 @@ Cloud deployment, a full security review and final portfolio sign-off remain pen
 ## Security and GitHub checkpoint
 
 - Work is on feat/doserelay in [PR 1](https://github.com/sarthakp129/DoseRelay/pull/1).
-  Hosted Verify passed on fff71d5 and 7bf4af9. Check each later SHA. Earlier runs
+  Hosted Verify passed on fff71d5, 7bf4af9 and 443d3fc. Check each later SHA. Earlier runs
   exposed an invalid scanner action reference and a browser installer failure.
   The replacement uses a digest-pinned Trivy container and the runner's Chrome.
 - Spring Boot 4.2.1, Testcontainers 2 and Java 21 passed the backend and browser
@@ -44,7 +44,9 @@ in Compose. The role split is represented in Terraform but untested on RDS.
 
 1. The new paced write failover exercise found and fixed delayed upstream
    connection attempts. Four Prometheus rules passed promtool tests and loaded
-   successfully. Next repeat the larger burst under isolated resource telemetry
+   successfully. A 500-user burst initially lost two requests. Limiting in-flight
+   booking transactions per API yielded 100 confirmations, 400 waiting and 500
+   inbox rows on rerun. Burst p95 remained 2.92 s. Next collect isolated telemetry
    and compare sustained writes at 10, 25 and 50 requests/s. See BENCHMARKS.
 2. Password rotation is manual. Keep shared synthetic accounts isolated. Add
    throttling beyond Nginx, pagination beyond 100 drives/inbox items, consistent

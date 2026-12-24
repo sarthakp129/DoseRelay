@@ -6,6 +6,17 @@ import crypto from 'k6/crypto'
 
 const n = Number(__ENV.USERS)
 const failover = __ENV.WRITE_FAILOVER === '1'
+const stepped = __ENV.WRITE_STEPS === '1'
+const steps = stepped ? [
+  { first: 1, offset: 0, rate: 10 },
+  { first: 101, offset: 10000, rate: 25 },
+  { first: 251, offset: 16000, rate: 50 },
+].map(step => ({
+  ...step,
+  duration: new Trend('write_ms_at_' + step.rate, true),
+  lag: new Trend('start_lag_ms_at_' + step.rate, true),
+  requests: new Counter('writes_at_' + step.rate),
+})) : []
 const base = 'http://api:8090/api/v1'
 const latency = new Trend('allocation_ms',true)
 const confirmed = new Counter('confirmed')
@@ -34,7 +45,10 @@ export default function (start) {
   // Log in once via the internal API. Only the timed writes use the reverse proxy.
   const endpoint = failover ? 'http://web:8080/api/v1/entries' : base+'/entries'
   if (failover) params.cookies={SESSION:http.cookieJar().cookiesForURL(base+'/entries').SESSION[0]}
-  const due=start+(failover?(__VU-1)*100:0)
+  const step = stepped ? steps[__VU <= 100 ? 0 : __VU <= 250 ? 1 : 2] : null
+  const due = step
+    ? start + step.offset + (__VU - step.first) * 1000 / step.rate
+    : start + (failover ? (__VU - 1) * 100 : 0)
   sleep(Math.max(0,due-Date.now())/1000)
   const began=Date.now()
   const body=JSON.stringify({driveId:id})
@@ -43,7 +57,13 @@ export default function (start) {
     sleep(0.25+Math.random()*0.25)
     res=http.post(endpoint,body,params)
   }
+  if (step) {
+    step.lag.add(began - due)
+    step.duration.add(res.timings.duration)
+    step.requests.add(1)
+  }
   latency.add(failover ? Date.now()-began : res.timings.duration)
+  if (res.status!==201) console.error('Booking failed: HTTP '+res.status+' request '+(res.headers['X-Request-Id']||'no-id'))
   if (!check(res,{'created':r=>r.status===201})) return
   confirmed.add(res.json('state')==='CONFIRMED'?1:0)
   waiting.add(res.json('state')==='WAITING'?1:0)

@@ -3,6 +3,8 @@ package in.doserelay;
 import static org.springframework.http.HttpStatus.*;
 
 import java.util.*;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -15,13 +17,18 @@ class Allocation {
 
   private final JdbcTemplate db;
   private final int seconds;
+  private final Semaphore writers;
   private final org.springframework.transaction.support.TransactionTemplate transactions;
 
   Allocation(
       JdbcTemplate db,
       org.springframework.transaction.support.TransactionTemplate transactions,
+      @Value("${spring.datasource.hikari.maximum-pool-size:5}") int poolSize,
       @Value("${offer.seconds:300}") int seconds) {
     this.db = db;
+    // Throttle local admission only. PostgreSQL still owns all seat and queue decisions.
+    // Leave room for session reads, authentication and other requests during a burst.
+    this.writers = new Semaphore(Math.max(1, poolSize - 2), true);
     this.transactions = transactions;
     if (seconds < 1) throw new IllegalArgumentException("Offer duration must be positive");
     this.seconds = seconds;
@@ -91,7 +98,7 @@ class Allocation {
   public Result book(UUID resident, UUID drive, UUID key) {
     for (int attempt = 1; ; attempt++) {
       try {
-        return transactions.execute(status -> allocate(resident, drive, key));
+        return admittedBooking(resident, drive, key);
       } catch (org.springframework.transaction.CannotCreateTransactionException
           | org.springframework.dao.TransientDataAccessException ex) {
         if (attempt >= 3) throw ex;
@@ -103,6 +110,23 @@ class Allocation {
           throw ex;
         }
       }
+    }
+  }
+
+  private Result admittedBooking(UUID resident, UUID drive, UUID key) {
+    try {
+      if (!writers.tryAcquire(6, TimeUnit.SECONDS)) {
+        throw new ResponseStatusException(SERVICE_UNAVAILABLE);
+      }
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new ResponseStatusException(SERVICE_UNAVAILABLE);
+    }
+
+    try {
+      return transactions.execute(status -> allocate(resident, drive, key));
+    } finally {
+      writers.release();
     }
   }
 
