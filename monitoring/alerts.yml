@@ -26,3 +26,9 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: Check drive lock waits and connection acquisition times
+      - alert: WorkerSweepStalled
+        expr: (max(doserelay_worker_age_seconds{job="doserelay"}) > 45) or (max(doserelay_worker_age_seconds{job="doserelay"}) < 0)
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: Check worker availability and offer expiration logs

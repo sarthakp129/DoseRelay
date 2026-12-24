@@ -196,3 +196,26 @@ WRITE_STEPS uses fresh authenticated residents on the same drive. It schedules
 100 writes over 10 seconds, 150 over 6 and 250 over 5, with no client retries.
 Check start lag alongside latency. These short steps measure a changing mix
 of confirmations and waitlist writes. They cannot establish sustained capacity.
+
+### Paced writes on the 061d919 code
+
+Two local APIs, same database and limits as the burst. The 500 sessions were
+ready before the 160-second barrier. All 500 scheduled writes returned 201,
+no dropped iterations, zero failed HTTP requests out of 2,501. Whole-run
+throughput was 13.81 HTTP requests/s including login and idle time. The first
+and last database creation timestamps spanned 20.863 seconds, about 24 writes/s
+across the combined steps. These intervals use different denominators.
+
+| Scheduled writes/s | Count | Booking p95 | Booking p99 | Start lag p95 |
+|---:|---:|---:|---:|---:|
+| 10 | 100 | 27.13 ms | 123.30 ms | 1 ms |
+| 25 | 150 | 19.01 ms | 30.58 ms | 1 ms |
+| 50 | 250 | 111.13 ms | 198.97 ms | 4 ms |
+
+Combined booking p95 was 62.97 ms and p99 was 166.32 ms. SQL reported 100
+confirmed and 400 waiting. Integrity checks passed. All 500 initial audit
+events matched an inbox row for the correct resident. Sampling every 400 ms
+observed at most one database lock waiter. Shared cgroup cpu.stat and
+memory.current sampled about once per second during writes and delivery
+showed 20% average use of the four-CPU quota and a peak of 19.32 GiB including
+cache and unrelated processes. These are whole-environment measurements.

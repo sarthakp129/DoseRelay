@@ -157,6 +157,7 @@ under Alerts. No external notification service is configured.
 | NoDoseRelayScrapes | Check Prometheus targets, operator credentials, readiness and database health |
 | DeliveryBlocked | Inspect exhausted events and the inbox before considering replay |
 | DeliveryBehind | Check worker logs and queue access. A long delay can consume the offer window |
+| WorkerSweepStalled | Check worker logs and database access. No recent successful expiry check can delay redistribution even when the inbox queue is empty |
 | DatabasePoolPressure | Compare database waiters and drive contention before increasing pool size |
 
 The database-backed counters are reported by every API replica. Using max

@@ -39,3 +39,23 @@ tests:
       - eval_time: 105s
         alertname: DatabasePoolPressure
         exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'doserelay_worker_age_seconds{job="doserelay",instance="a"}'
+        values: '-1 -1 -1 4 46 61 76 2'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: WorkerSweepStalled
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: Check worker availability and offer expiration logs
+      - eval_time: 90s
+        alertname: WorkerSweepStalled
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: Check worker availability and offer expiration logs
+      - eval_time: 105s
+        alertname: WorkerSweepStalled
+        exp_alerts: []

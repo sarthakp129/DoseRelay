@@ -50,6 +50,12 @@ Only the one-shot migration process receives the owner password. The PostgreSQL
 driver provisions separate SCRAM credentials. The worker cannot read accounts or
 sessions, and the API cannot mark events published. A fixed-search-path definer
 function locks the drive without granting the worker permission to edit it.
+
+V5 seeds a singleton worker_heartbeat row. The worker updates last_seen with
+database time after an error-free expiration sweep, at most once per ten seconds.
+The API can read that timestamp but cannot write it. Micrometer reports its age
+in seconds, or -1 before the first success. A shared row detects a complete sweep
+outage. It cannot identify a single failed replica or verify queue delivery.
 The audit trigger also runs with definer rights, so neither runtime can edit history. UUID keys identify rows, timestamps use timestamptz, and clinic
 schedule filters use Asia/Kolkata. accounts has one optional clinic, required for
 staff. A drive references one clinic. Calendar queries use (clinic_id,starts_at).

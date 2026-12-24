@@ -6,7 +6,7 @@ Cloud deployment, a full security review and final portfolio sign-off remain pen
 
 ## Verified locally
 
-- Java 21 API and separate worker, React, PostgreSQL 17, four Flyway migrations.
+- Java 21 API and separate worker, React, PostgreSQL 17, five Flyway migrations.
   Session auth, CSRF, synthetic accounts, clinic scope, publishing, search, booking,
   cancellations, waitlist offers, acceptance, decline, expiry, check-in and inbox.
 - Ten JUnit/Testcontainers cases passed with no skips on Maven verification.
@@ -26,7 +26,7 @@ Cloud deployment, a full security review and final portfolio sign-off remain pen
 ## Security and GitHub checkpoint
 
 - Work is on feat/doserelay in [PR 1](https://github.com/sarthakp129/DoseRelay/pull/1).
-  Hosted Verify passed on fff71d5, 7bf4af9 and 443d3fc. Check each later SHA. Earlier runs
+  Hosted Verify passed on fff71d5, 7bf4af9, 443d3fc and 061d919. Check each later SHA. Earlier runs
   exposed an invalid scanner action reference and a browser installer failure.
   The replacement uses a digest-pinned Trivy container and the runner's Chrome.
 - Spring Boot 4.2.1, Testcontainers 2 and Java 21 passed the backend and browser
@@ -43,17 +43,19 @@ PostgreSQL privilege checks and end-to-end tests. Verified distinct runtime logi
 in Compose. The role split is represented in Terraform but untested on RDS.
 
 1. The new paced write failover exercise found and fixed delayed upstream
-   connection attempts. Four Prometheus rules passed promtool tests and loaded
-   successfully. A 500-user burst initially lost two requests. Limiting in-flight
+   connection attempts. Five Prometheus rules including worker sweep freshness passed
+   promtool tests. A 500-user burst initially lost two requests. Limiting in-flight
    booking transactions per API yielded 100 confirmations, 400 waiting and 500
-   inbox rows on rerun. Burst p95 remained 2.92 s. Next collect isolated telemetry
-   and compare sustained writes at 10, 25 and 50 requests/s. See BENCHMARKS.
+   inbox rows on rerun. Burst p95 remained 2.92 s. Short steps at 10, 25 and 50
+   writes/s passed with inbox ownership checks. Next repeat for sustained
+   intervals with fresh accounts and isolated CPU and memory measurements.
+   See BENCHMARKS for the current limits.
 2. Password rotation is manual. Keep shared synthetic accounts isolated. Add
    throttling beyond Nginx, pagination beyond 100 drives/inbox items, consistent
    error bodies and accessibility checks. UI polls every ten seconds.
 3. No AWS plan/apply, live SQS/DLQ, RDS TLS verification, OIDC, live rollout or
    rollback. RDS CA download was blocked on this machine. See DEPLOYMENT.
-   Add alert routing and a worker heartbeat before operational use.
+   Add alert routing before operational use.
    Kubernetes and other optional tools have no measured justification.
 4. After approval and validation, record cloud evidence, verify teardown, update
    diagrams and rehearse the interview flow in LEARNING. Never claim production

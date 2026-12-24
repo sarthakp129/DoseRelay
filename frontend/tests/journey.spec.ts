@@ -102,6 +102,20 @@ test("operator sees real metrics without resident access", async ({
   await login(request, "operator");
   expect((await request.get(api + "/ops/summary")).status()).toBe(200);
   expect((await request.get(api + "/ops/prometheus")).status()).toBe(200);
+  await expect
+    .poll(
+      async () => {
+        const metrics = await (
+          await request.get(api + "/ops/prometheus")
+        ).text();
+        const age = Number(
+          metrics.match(/^doserelay_worker_age_seconds (\S+)/m)?.[1],
+        );
+        return age >= 0 && age < 45;
+      },
+      { timeout: 30000 },
+    )
+    .toBe(true);
   expect((await request.get(api + "/me/entries")).status()).toBe(403);
 });
 

@@ -30,6 +30,7 @@ class Telemetry {
             "recovered",
             "confirmed",
             "expired",
+            "worker_age_seconds",
             "lock_waiters")) {
       Gauge.builder(
               "doserelay." + name,
@@ -48,6 +49,9 @@ class Telemetry {
               """
 SELECT count(*) FILTER(WHERE state='CONFIRMED') confirmed,
   count(*) FILTER(WHERE state='EXPIRED') expired,
+  (SELECT case when last_seen is null then -1
+    else greatest(0,extract(epoch FROM clock_timestamp()-last_seen)) end
+    FROM worker_heartbeat) worker_age_seconds,
   (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock') lock_waiters
 FROM appointment_entries
 """));

@@ -1,6 +1,8 @@
 DO $$
 BEGIN
- IF has_table_privilege('doserelay_api','accounts','INSERT')
+ IF has_column_privilege('doserelay_api','worker_heartbeat','last_seen','UPDATE')
+ OR NOT has_column_privilege('doserelay_worker','worker_heartbeat','last_seen','UPDATE')
+ OR has_table_privilege('doserelay_api','accounts','INSERT')
  OR has_table_privilege('doserelay_worker','accounts','SELECT')
  OR has_table_privilege('doserelay_worker','spring_session','SELECT')
  OR has_table_privilege('doserelay_worker','vaccination_drives','UPDATE')

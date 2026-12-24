@@ -42,12 +42,21 @@ WHERE (state='OFFERED' AND expires_at<=now()) OR (state='WAITING' AND cutoff_at<
 LIMIT 100
 """,
             UUID.class);
+    boolean healthy = true;
     for (var drive : drives) {
       try {
         allocation.sweep(drive);
       } catch (RuntimeException ex) {
+        healthy = false;
         log.warn("Sweep failed on {}", drive, ex);
       }
+    }
+    if (healthy) {
+      db.update(
+          """
+UPDATE worker_heartbeat SET last_seen=clock_timestamp()
+WHERE last_seen IS NULL OR last_seen < clock_timestamp() - interval '10 seconds'
+""");
     }
   }
 
