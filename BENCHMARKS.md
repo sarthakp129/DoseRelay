@@ -1,6 +1,6 @@
 # Local evidence
 
-These are measurements from the uncommitted DoseRelay working tree based on
+Unless a revision is specified, measurements are from the uncommitted DoseRelay working tree based on
 577c735. That commit alone does not contain the code. No external systems were
 load tested. Changes during development and other processes sharing the host
 make these observations unsuitable for a production capacity or uptime claim.
@@ -101,3 +101,23 @@ retry recovered after restart. Recovery time was not separately recorded.
 An isolated candidate with an unreachable database exited at startup after
 9.546 s. The old target was ready before and after. This checks startup gating.
 A real deployment rollback remains unverified.
+
+## Repeat on d99d162
+
+After separating migration and runtime credentials, the original race script
+ran against two API replicas with five JDBC connections each on PostgreSQL 17
+(max_connections 100, shared_buffers 128 MiB). These results predate Spring Boot 4.
+
+| Command | HTTP 201 | Confirmed / waiting | Failed requests | Booking p95 / p99 | Overall HTTP/s |
+|---|---|---|---|---|---|
+| scripts/race.sh 100 | 100 | 1 / 99 | 0 / 501 | 1.50 / 1.50 s | 13.68 |
+| scripts/race.sh 500 | 500 | 100 / 400 | 0 / 2501 | 2.85 / 2.92 s | 15.33 |
+
+Both fixed-size bursts completed every iteration and passed integrity checks.
+The 35 s and 160 s preparation windows dominate the 36.6 s and 163.1 s runs.
+During the larger run the database insertion timestamps spanned 2.183 seconds
+and samples showed eight concurrent lock waiters. The shared cgroup averaged
+2.61 cores over a 183 s sampling window with concurrent testing and scanner
+downloads. Its peak of 32 GiB included filesystem cache. The test database was
+discarded before the entire delivery backlog was observed to drain. Do not use
+these measurements to claim improvements over the earlier runs.

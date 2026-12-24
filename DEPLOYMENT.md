@@ -2,7 +2,8 @@
 
 The local Compose demo is the supported runtime. Terraform was initialized with
 its backend disabled, formatted and validated locally. The AWS design is unproven.
-No AWS plan, apply, push, hosted workflow, SQS request or deployment was run.
+GitHub branch verification is separate from deployment. No AWS plan, apply,
+ECR push, live SQS request or deployment was run.
 
 ```mermaid
 flowchart TB

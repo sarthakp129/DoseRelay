@@ -9,10 +9,10 @@ Cloud deployment, a full security review and final portfolio sign-off remain pen
 - Java 21 API and separate worker, React, PostgreSQL 17, four Flyway migrations.
   Session auth, CSRF, synthetic accounts, clinic scope, publishing, search, booking,
   cancellations, waitlist offers, acceptance, decline, expiry, check-in and inbox.
-- Nine JUnit/Testcontainers cases passed with no skips on clean Maven verification.
-  Six Playwright cases passed using two Java processes and the real worker. Includes
+- Ten JUnit/Testcontainers cases passed with no skips on Maven verification.
+  Seven Playwright cases passed using two Java processes and the real worker. Includes
   two-replica replay, staff isolation, metrics, mobile resident flow, unattended
-  expiration and database recovery. npm ci, formatting, TypeScript and Vite passed.
+  expiration, staff check-in and database recovery. npm ci, formatting, TypeScript and Vite passed.
   npm audit reported zero known vulnerabilities at that run.
 - Non-root Compose stack ran with two API replicas. Browser login and discovery
   through Nginx verified. Prometheus scraped both APIs. Grafana provisioned 18
@@ -23,23 +23,35 @@ Cloud deployment, a full security review and final portfolio sign-off remain pen
   unhealthy releases. Terraform 1.14.3 fmt, backend-disabled init and validate
   passed. Combined frontend/backend image target bundled served HTML and JS.
 
+## Security and GitHub checkpoint
+
+- Work is on feat/doserelay in [PR 1](https://github.com/sarthakp129/DoseRelay/pull/1).
+  Check the run for the latest SHA before claiming hosted CI passed. Earlier runs
+  exposed an invalid scanner action reference and a browser installer failure.
+  The replacement uses a digest-pinned Trivy container and the runner's Chrome.
+- Spring Boot 4.2.1, Testcontainers 2 and Java 21 passed the backend and browser
+  suites. A mocked SQS client with committed PostgreSQL events covers send failure,
+  retry, duplicate deliveries and withholding acknowledgement for unknown events.
+- Local Trivy 0.70.0 found zero fixable HIGH or CRITICAL vulnerabilities in the
+  API, web and bundled image scans on this revision. This excludes unfixed
+  findings, lower severities and third-party monitoring/database images.
+
 ## Limits and next action
 
 The one-shot migration job and separate API and worker roles passed disposable
 PostgreSQL privilege checks and end-to-end tests. Verified distinct runtime logins
 in Compose. The role split is represented in Terraform but untested on RDS.
 
-1. Next rerun the allocation experiment after the privilege split and tie results
-   to the exact local source revision. Password rotation is manual. Shared synthetic accounts
-   must stay isolated. Add server-side login throttling beyond the Nginx demo path.
-2. Cover staff check-in in the browser, pagination beyond 100 drives/inbox items,
-   consistent API error bodies and accessibility review. UI polls every ten seconds.
-   Booking hot spots exceed 500 ms p95 in some bursts. Test gradual booking traffic
-   with isolated resource telemetry and writes during failover.
-3. No hosted CI, Trivy verdict, AWS plan/apply, real SQS/DLQ, RDS TLS verification,
-   OIDC, live rollout or rollback. RDS CA download was blocked here. See DEPLOYMENT.
-   Add alert routing and a worker heartbeat. Kubernetes and other optional tools
-   have no measured justification. No remote push or publication.
+1. Next test sustained booking traffic and writes during failover under the
+   upgraded stack. Isolate resource telemetry from concurrent builds. Previous
+   burst p95 exceeded 500 ms. See BENCHMARKS for the exact measured revisions.
+2. Password rotation is manual. Keep shared synthetic accounts isolated. Add
+   throttling beyond Nginx, pagination beyond 100 drives/inbox items, consistent
+   error bodies and accessibility checks. UI polls every ten seconds.
+3. No AWS plan/apply, live SQS/DLQ, RDS TLS verification, OIDC, live rollout or
+   rollback. RDS CA download was blocked on this machine. See DEPLOYMENT.
+   Add alert routing and a worker heartbeat before operational use.
+   Kubernetes and other optional tools have no measured justification.
 4. After approval and validation, record cloud evidence, verify teardown, update
    diagrams and rehearse the interview flow in LEARNING. Never claim production
    availability from the local demo.
