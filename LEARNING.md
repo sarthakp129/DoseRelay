@@ -113,3 +113,26 @@ network, database, permissions and queue. See DEPLOYMENT.md before any cloud wor
 4. What evidence distinguishes low latency from correct allocation?
 5. How can the application keep accepting bookings while the worker is stopped?
 6. Why can reverting a container image fail to undo a database migration?
+
+## Three-minute portfolio demo
+
+1. Open two browser profiles. Log in as resident1 and resident2. Have both look
+   at Willow before either books. Explain why the visible count is a snapshot.
+2. Book in both profiles. Show the confirmed reference and the waiting position.
+   Cancel the confirmed place and refresh the other profile. Show the deadline,
+   accept, and open the inbox. Explain the difference between an offer and a seat.
+3. Switch to Grafana. Point to actual confirmed, waiting, pending and recovered
+   counts. Explain why the charts lag by one or two scrape intervals.
+4. Show the k6 table and integrity query in BENCHMARKS. Mention the slow hot drive
+   and the earlier pool timeout. Describe what you would measure next. State that
+   AWS deployment is pending.
+
+Evidence-backed resume wording, after you can explain and reproduce the results
+
+- Built a Java and PostgreSQL booking system using drive-level locks, replay keys
+  and a transactional outbox. Local k6 tests allocated 100 seats across 500
+  synthetic callers with 400 waitlisted and zero detected capacity violations.
+- Tested two API replicas behind Nginx. Completed 1,824 local drive searches with
+  no failed checks while stopping and restarting one replica.
+
+These are local test results. Never describe them as production usage.

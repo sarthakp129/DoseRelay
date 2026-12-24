@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { test, expect, type APIRequestContext } from "@playwright/test";
 
 const api = "http://127.0.0.1:18090/api/v1";
@@ -178,4 +179,76 @@ test("worker expires unaccepted offers without booking traffic", async ({
   expect((await action(b, "accept")).status()).toBe(409);
   expect((await action(c, "decline")).status()).toBe(200);
   for (const u of users) await u.client.dispose();
+});
+
+test("staff creates, publishes and checks in a resident using the portal", async ({
+  page,
+  request,
+}) => {
+  const project = process.env.COMPOSE_PROJECT_NAME ?? "";
+  if (!/^drtest[a-f0-9]{12}$/.test(project)) throw Error("Use scripts/e2e.sh");
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await page.getByLabel("Demo account").fill("staff1");
+  await page.getByLabel("Password").fill(process.env.DEMO_PASSWORD!);
+  await click("Sign in");
+  await click("Create drive");
+  const ist = (h: number) =>
+    new Date(Date.now() + (h + 5.5) * 3600000).toISOString().slice(0, 16);
+  await page.getByLabel("Capacity").fill("42");
+  await page.getByLabel("Booking opens").fill(ist(-1));
+  await page.getByLabel("Booking closes").fill(ist(2));
+  await page.getByLabel("Drive starts").fill(ist(3));
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith("/drives") && r.request().method() === "POST",
+  );
+  await click("Save draft");
+  const driveId = (await (await response).json()).id;
+  if (!/^[0-9a-f-]{36}$/.test(driveId)) throw Error("Invalid drive");
+  const drive = page.locator("article").filter({ hasText: "of 42 free" });
+  await drive.getByRole("button", { name: "Publish" }).click();
+  await expect(drive.getByRole("button", { name: "Manage" })).toBeVisible();
+  const headers = await login(request, "resident7");
+  const booking = await request.post(api + "/entries", {
+    headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+    data: { driveId },
+  });
+  expect(booking.status()).toBe(201);
+  const entry = (await booking.json()).id;
+  // Move only this synthetic drive past its scheduled start in the isolated DB.
+  execFileSync(
+    "docker",
+    [
+      "compose",
+      "-p",
+      project,
+      "exec",
+      "-T",
+      "db",
+      "psql",
+      "-U",
+      "doserelay",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-c",
+      "UPDATE vaccination_drives SET cutoff_at=now()-interval '2 minutes',starts_at=now()-interval '1 minute' WHERE id='" +
+        driveId +
+        "'",
+    ],
+    { cwd: ".." },
+  );
+  await drive.getByRole("button", { name: "Manage" }).click();
+  await page.getByLabel("Search reference").fill(entry);
+  await click("Check-in");
+  await expect(
+    page.locator("article").filter({ hasText: entry }),
+  ).toContainText("CHECKED IN");
+  await click("Sign out");
+  await page.getByLabel("Demo account").fill("operator");
+  await page.getByLabel("Password").fill(process.env.DEMO_PASSWORD!);
+  await click("Sign in");
+  await expect(page.getByRole("heading", { name: "Operations" })).toBeVisible();
+  await expect(page.getByText("RECOVERED", { exact: true })).toBeVisible();
 });
