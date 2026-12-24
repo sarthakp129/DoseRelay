@@ -39,7 +39,7 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8090/api/v1/ops/health/readiness"]
+      test: ["CMD", "/usr/bin/java", "-Xmx32m", "-cp", "/app", "Readiness"]
       interval: 5s
       timeout: 5s
       retries: 20

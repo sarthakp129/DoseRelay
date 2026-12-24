@@ -75,7 +75,7 @@ class Security {
                     .requestMatchers("/", "/assets/**", "/index.html")
                     .permitAll()
                     .requestMatchers(
-                        org.springframework.boot.actuate.autoconfigure.security.servlet
+                        org.springframework.boot.security.autoconfigure.actuate.web.servlet
                             .EndpointRequest.toAnyEndpoint())
                     .denyAll()
                     .requestMatchers("/api/v1/ops/**")

@@ -30,8 +30,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: cd backend && ./mvnw -B clean verify
       - run: cd frontend && npm ci && npm run check && npm run build && npm audit --audit-level=high
-      - run: cd frontend && npx playwright install --with-deps chromium
-      - run: scripts/e2e.sh
+      - name: Exercise browser journeys with the runner Chrome installation
+        run: command -v google-chrome && CHROMIUM_PATH="$(command -v google-chrome)" scripts/e2e.sh
       - run: tests/deployment/rollback.sh
       - uses: hashicorp/setup-terraform@v3
         with:
