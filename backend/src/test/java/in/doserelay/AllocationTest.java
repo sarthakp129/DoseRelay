@@ -272,4 +272,79 @@ INSERT INTO appointment_entries(drive_id,resident_id,state) SELECT ?,id,'WAITING
     assertThatThrownBy(() -> directory.summary(other, drive, Long.MAX_VALUE, 100, ""))
         .isInstanceOf(ResponseStatusException.class);
   }
+
+  @Test
+  void databaseRejectsBypassedCapacity() throws Exception {
+    var outcomes =
+        race(
+            2,
+            i -> {
+              try {
+                db.update(
+                    "INSERT INTO appointment_entries(drive_id,resident_id,state) VALUES"
+                        + " (?,?,'CONFIRMED')",
+                    drive,
+                    people.get(i).id());
+                return true;
+              } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+                assertThat(ex.getMostSpecificCause().getMessage())
+                    .contains("Drive capacity exceeded");
+                return false;
+              }
+            });
+    assertThat(outcomes).containsExactlyInAnyOrder(true, false);
+    assertThat(
+            db.queryForObject(
+                "SELECT count(*) FROM appointment_entries WHERE drive_id=?", Integer.class, drive))
+        .isOne();
+    assertThatThrownBy(
+            () ->
+                db.update(
+                    "INSERT INTO appointment_entries(drive_id,resident_id,state,expires_at) VALUES"
+                        + " (?,?,'OFFERED',now()+interval '1 second')",
+                    drive,
+                    people.get(2).id()))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void keysetsHandleTiesAndStopAtTheEnd(@Autowired Directory directory) {
+    var person = people.getFirst();
+    var clinic =
+        db.queryForObject("SELECT clinic_id FROM vaccination_drives WHERE id=?", UUID.class, drive);
+    db.update(
+        "INSERT INTO clinics(name,district,location) SELECT 'Paging','district','town' FROM"
+            + " generate_series(1,150)");
+    db.update(
+        """
+INSERT INTO vaccination_drives(clinic_id,capacity,opens_at,cutoff_at,starts_at,published_at)
+SELECT ?,1,now(),now()+interval '1 hour',now()+interval '2 hours',now() FROM generate_series(1,150)
+""",
+        clinic);
+    db.update(
+        """
+INSERT INTO appointment_entries(drive_id,resident_id,state) SELECT ?,?,'CANCELLED' FROM generate_series(1,150)
+""",
+        drive,
+        person.id());
+    db.update(
+        """
+INSERT INTO notification_inbox(event_id,resident_id,delivered_at) SELECT h.id,e.resident_id,now()
+FROM appointment_history h JOIN appointment_entries e ON e.id=h.entry_id WHERE e.drive_id=?
+""",
+        drive);
+    java.util.List<java.util.function.Function<UUID, List<Map<String, Object>>>> sources =
+        List.of(
+            c -> directory.clinics("Paging", c, 100),
+            c -> directory.drives(person, "Demo", null, c, 100),
+            c -> directory.inbox(person, c, 100));
+    for (var source : sources) {
+      var first = source.apply(null);
+      assertThat(first).hasSize(101);
+      var second = source.apply((UUID) first.get(99).get("id"));
+      assertThat(second).isNotEmpty().hasSizeLessThanOrEqualTo(100);
+      assertThat(second.getFirst()).isEqualTo(first.getLast());
+      assertThat(second).doesNotContainAnyElementsOf(first.subList(0, 100));
+    }
+  }
 }

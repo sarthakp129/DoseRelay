@@ -29,17 +29,32 @@ record Api(Accounts accounts, Directory directory, Allocation allocation) {
     return accounts.current(user);
   }
 
+  private org.springframework.http.ResponseEntity<List<Map<String, Object>>> page(
+      List<Map<String, Object>> rows, int size) {
+    var response = org.springframework.http.ResponseEntity.ok();
+    if (rows.size() > size) {
+      rows.removeLast();
+      response.header("X-Next-Cursor", rows.getLast().get("id").toString());
+    }
+    return response.body(rows);
+  }
+
   @GetMapping("/clinics")
-  List<Map<String, Object>> clinics(@RequestParam(defaultValue = "") String q) {
-    return directory.clinics(q);
+  org.springframework.http.ResponseEntity<List<Map<String, Object>>> clinics(
+      @RequestParam(defaultValue = "") String q,
+      @RequestParam(required = false) UUID cursor,
+      @RequestParam(defaultValue = "100") @Min(1) @Max(100) int size) {
+    return page(directory.clinics(q, cursor, size), size);
   }
 
   @GetMapping("/drives")
-  List<Map<String, Object>> drives(
+  org.springframework.http.ResponseEntity<List<Map<String, Object>>> drives(
       Principal p,
       @RequestParam(defaultValue = "") String q,
-      @RequestParam(required = false) LocalDate date) {
-    return directory.drives(me(p), q, date);
+      @RequestParam(required = false) LocalDate date,
+      @RequestParam(required = false) UUID cursor,
+      @RequestParam(defaultValue = "100") @Min(1) @Max(100) int size) {
+    return page(directory.drives(me(p), q, date, cursor, size), size);
   }
 
   @PostMapping("/drives")
@@ -87,8 +102,11 @@ record Api(Accounts accounts, Directory directory, Allocation allocation) {
   }
 
   @GetMapping("/me/inbox")
-  List<Map<String, Object>> inbox(Principal p) {
-    return directory.inbox(me(p));
+  org.springframework.http.ResponseEntity<List<Map<String, Object>>> inbox(
+      Principal p,
+      @RequestParam(required = false) UUID cursor,
+      @RequestParam(defaultValue = "100") @Min(1) @Max(100) int size) {
+    return page(directory.inbox(me(p), cursor, size), size);
   }
 
   @GetMapping("/ops/summary")

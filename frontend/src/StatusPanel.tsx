@@ -1,3 +1,4 @@
+import { api } from "./client";
 import { useEffect, useState } from "react";
 import { Activity, CircleCheck, CircleAlert, RefreshCw } from "lucide-react";
 type Status = "checking" | "up" | "down";
@@ -9,11 +10,16 @@ export function StatusPanel() {
   async function check() {
     setStatus("checking");
     try {
-      const response = await fetch("/api/v1/ops/health", {
-        cache: "no-store",
-        signal: AbortSignal.timeout(8000),
-      });
-      const ready = response.ok && (await response.json()).status === "UP";
+      const ready =
+        (
+          await api<{ status: string }>(
+            "/ops/health",
+            "GET",
+            undefined,
+            undefined,
+            { timeout: 5000 },
+          )
+        ).status === "UP";
       setStatus(ready ? "up" : "down");
     } catch {
       setStatus("down");
@@ -35,7 +41,7 @@ export function StatusPanel() {
         : CircleAlert;
   return (
     <>
-      <section aria-live="polite" className={status}>
+      <section aria-live="polite" aria-live="polite" className={status}>
         <Icon size={32} />
         <div>
           <h2>
