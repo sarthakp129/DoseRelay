@@ -86,7 +86,7 @@ class Security {
             auth ->
                 auth.requestMatchers("/api/v1/ops/health/**", "/api/v1/csrf", "/error")
                     .permitAll()
-                    .requestMatchers("/api/v1/ops/summary")
+                    .requestMatchers("/api/v1/ops/summary", "/api/v1/ops/outbox/*/requeue")
                     .hasRole("OPERATOR")
                     .requestMatchers("/api/v1/me")
                     .authenticated()

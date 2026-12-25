@@ -308,3 +308,11 @@ test("direct API security and cross-replica login limits", async ({
     if (i === 11) expect(r.headers()["retry-after"]).toBe("60");
   }
 });
+
+test("only operators may request outbox recovery", async ({ request }) => {
+  const url = api + "/ops/outbox/" + crypto.randomUUID() + "/requeue";
+  const resident = await login(request, "resident10");
+  expect((await request.post(url, { headers: resident })).status()).toBe(403);
+  const operator = await login(request, "operator");
+  expect((await request.post(url, { headers: operator })).status()).toBe(409);
+});

@@ -109,6 +109,12 @@ record Api(Accounts accounts, Directory directory, Allocation allocation) {
     return page(directory.inbox(me(p), cursor, size), size);
   }
 
+  @PostMapping("/ops/outbox/{id}/requeue")
+  @ResponseStatus(NO_CONTENT)
+  void requeue(Principal principal, @PathVariable UUID id) {
+    directory.requeue(me(principal), id);
+  }
+
   @GetMapping("/ops/summary")
   Map<String, Object> metrics() {
     return directory.metrics();
