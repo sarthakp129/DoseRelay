@@ -2,6 +2,8 @@ variable "certificate_arn" {
   description = "Existing ACM certificate matching an authorized demo hostname"
   type        = string
 }
+variable "staff_password_secret_arn" { type = string }
+variable "operator_password_secret_arn" { type = string }
 variable "demo_password_secret_arn" {
   description = "Existing Secrets Manager ARN for the synthetic demo password"
   type        = string
@@ -61,12 +63,14 @@ variable "enable_services" {
 locals {
   tasks = toset(["api", "worker", "migrate"])
   secrets = {
-    api    = [{ name = "POSTGRES_PASSWORD", valueFrom = var.runtime_secret_arns.api }]
-    worker = [{ name = "POSTGRES_PASSWORD", valueFrom = var.runtime_secret_arns.worker }]
+    api    = [{ name = "DB_PASSWORD", valueFrom = var.runtime_secret_arns.api }]
+    worker = [{ name = "DB_PASSWORD", valueFrom = var.runtime_secret_arns.worker }]
     migrate = [
-      { name = "POSTGRES_PASSWORD", valueFrom = "${local.db_secret}:password::" },
+      { name = "DB_PASSWORD", valueFrom = "${local.db_secret}:password::" },
       { name = "API_DB_PASSWORD", valueFrom = var.runtime_secret_arns.api },
       { name = "WORKER_DB_PASSWORD", valueFrom = var.runtime_secret_arns.worker },
+      { name = "STAFF_PASSWORD", valueFrom = var.staff_password_secret_arn },
+      { name = "OPERATOR_PASSWORD", valueFrom = var.operator_password_secret_arn },
       { name = "DEMO_PASSWORD", valueFrom = var.demo_password_secret_arn }
     ]
   }
@@ -126,6 +130,7 @@ resource "aws_ecs_task_definition" "app" {
     environment = [
       { name = "SPRING_PROFILES_ACTIVE", value = each.key == "migrate" ? "migrate,demo" : each.key },
       { name = "SERVER_ADDRESS", value = "0.0.0.0" },
+      { name = "SERVER_FORWARD_HEADERS_STRATEGY", value = "native" },
       { name = "SERVER_SERVLET_SESSION_COOKIE_SECURE", value = "true" },
       { name = "SPRING_DATASOURCE_URL", value = "jdbc:postgresql://${aws_db_instance.demo.endpoint}/doserelay?sslmode=verify-full&sslrootcert=/app/rds.pem" },
       { name = "QUEUE_URL", value = aws_sqs_queue.notifications.url },

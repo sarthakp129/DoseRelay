@@ -19,11 +19,14 @@ services:
     profiles: [app]
     build: {context: backend, target: local}
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/doserelay
       SPRING_PROFILES_ACTIVE: migrate,demo
       API_DB_PASSWORD: ${API_DB_PASSWORD:-}
       WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:-}
+      STAFF_PASSWORD: ${STAFF_PASSWORD:-}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-}
+      ROTATE_DEMO_CREDENTIALS: ${ROTATE_DEMO_CREDENTIALS:-false}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
     depends_on:
       db: {condition: service_healthy}
@@ -31,7 +34,7 @@ services:
     profiles: [app]
     build: {context: backend, target: local}
     environment:
-      POSTGRES_PASSWORD: ${API_DB_PASSWORD:-}
+      DB_PASSWORD: ${API_DB_PASSWORD:-}
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/doserelay
       SPRING_PROFILES_ACTIVE: api
       SERVER_ADDRESS: 0.0.0.0
@@ -48,7 +51,7 @@ services:
     profiles: [app]
     build: {context: backend, target: local}
     environment:
-      POSTGRES_PASSWORD: ${WORKER_DB_PASSWORD:-}
+      DB_PASSWORD: ${WORKER_DB_PASSWORD:-}
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/doserelay
       SPRING_PROFILES_ACTIVE: worker
       OFFER_SECONDS: ${OFFER_SECONDS:-300}
@@ -89,4 +92,4 @@ secrets:
   grafana_password:
     environment: GRAFANA_PASSWORD
   operator_password:
-    environment: DEMO_PASSWORD
+    environment: OPERATOR_PASSWORD

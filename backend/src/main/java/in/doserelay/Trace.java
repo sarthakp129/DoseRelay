@@ -15,7 +15,8 @@ class Trace extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest req, HttpServletResponse res, FilterChain chain)
       throws IOException, ServletException {
-    String id = UUID.randomUUID().toString();
+    String id = req.getHeader("X-Request-ID");
+    if (id == null || !id.matches("[A-Za-z0-9._-]{1,64}")) id = UUID.randomUUID().toString();
     res.setHeader("X-Request-ID", id);
     try (var ignored = MDC.putCloseable("requestId", id)) {
       chain.doFilter(req, res);

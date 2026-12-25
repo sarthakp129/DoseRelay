@@ -43,7 +43,7 @@ jobs:
         run: |
           curl --proto '=https' -fsS https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o rds.pem
           openssl x509 -in rds.pem -noout -checkend 86400
-          docker build -t doserelay:"$GITHUB_SHA" .
+          docker build --target aws -t doserelay:"$GITHUB_SHA" .
       - name: Scan the release image for fixable high and critical vulnerabilities
         run: |
           docker save -o release.tar doserelay:"$GITHUB_SHA"

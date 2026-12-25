@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export COMPOSE_PROJECT_NAME="drtest$(openssl rand -hex 6)" DB_PORT=15433
 export API_DB_PASSWORD="$(openssl rand -hex 24)" WORKER_DB_PASSWORD="$(openssl rand -hex 24)"
+export STAFF_PASSWORD="$(openssl rand -hex 16)" OPERATOR_PASSWORD="$(openssl rand -hex 16)"
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)" DEMO_PASSWORD="$(openssl rand -hex 16)"
 export SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:$DB_PORT/doserelay"
 export OFFER_SECONDS=6 QUEUE_URL=""
@@ -14,9 +15,10 @@ cleanup() {
 }
 trap cleanup EXIT
 docker compose up -d --wait db
-java -jar backend/target/doserelay-0.1.0-SNAPSHOT.jar --spring.profiles.active=migrate,demo >"$log/migrate" 2>&1 || { tail -30 "$log/migrate"; exit 1; }
+DB_PASSWORD="$POSTGRES_PASSWORD" java -jar backend/target/doserelay-0.1.0-SNAPSHOT.jar --spring.profiles.active=migrate,demo >"$log/migrate" 2>&1 || { tail -30 "$log/migrate"; exit 1; }
 docker compose exec -T db psql -U doserelay -v ON_ERROR_STOP=1 <tests/deployment/permissions.sql
-export POSTGRES_PASSWORD="$API_DB_PASSWORD" SPRING_PROFILES_ACTIVE=api
+export STAFF_PASSWORD="$(openssl rand -hex 16)" OPERATOR_PASSWORD="$(openssl rand -hex 16)"
+export DB_PASSWORD="$API_DB_PASSWORD" SPRING_PROFILES_ACTIVE=api
 java -jar backend/target/doserelay-0.1.0-SNAPSHOT.jar --server.port=18090 >"$log/api" 2>&1 &
 api=$!
 ready() {
@@ -28,7 +30,7 @@ ready() {
   return 1
 }
 ready || { tail -30 "$log/api"; exit 1; }
-POSTGRES_PASSWORD="$WORKER_DB_PASSWORD" java -jar backend/target/doserelay-0.1.0-SNAPSHOT.jar --spring.profiles.active=worker >"$log/worker" 2>&1 &
+DB_PASSWORD="$WORKER_DB_PASSWORD" java -jar backend/target/doserelay-0.1.0-SNAPSHOT.jar --spring.profiles.active=worker >"$log/worker" 2>&1 &
 worker=$!
 java -jar backend/target/doserelay-0.1.0-SNAPSHOT.jar --spring.profiles.active=api --server.port=18091 >"$log/second" 2>&1 &
 second=$!
