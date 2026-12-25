@@ -111,3 +111,13 @@ API error contract and add OpenAPI and CI coverage.
 system Chromium (10 passed). Verified generated OpenAPI for booking and
 problem responses. JaCoCo created backend/target/site/jacoco. The weekly
 npm audit is independent of PR CI. Next run component and accessibility tests.
+
+## Portal and packaging checkpoint
+
+db9e511 passed the standard backend and frontend builds, 16 Java tests, two
+Vitest component tests, ESLint and 11 Playwright tests including axe checks
+for login and drive discovery. An earlier test collided with the media
+capture project on port 15433. Running the full sequence serially passed.
+Captured the local two-session flow with Chromium. MIT license selected
+by the owner. The GitHub integration denied description and topic updates
+(HTTP 403). Next validate the state bootstrap and demo alarms.

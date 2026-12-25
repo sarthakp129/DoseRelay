@@ -226,3 +226,17 @@ are unsuitable for authentication. MVC advice handles controller errors
 while security filters need their own writers. JaCoCo covers the Maven test
 JVM. Browser journeys start separate applications and do not increase that
 report's percentages.
+
+## Accessible interactions
+
+The selected tab is the keyboard entry point. Arrow keys move and select.
+Home and End reach the edges. The countdown updates visually each second,
+but the live region changes only at meaningful boundaries. The database
+still decides whether an offer is valid. The service panel has its own
+five-second client timeout and a retry button.
+
+DR- plus eight hexadecimal characters is a search hint. It is possible for
+two bookings to share that prefix. The full UUID remains visible and is the
+only identifier sent to check-in. The server still verifies clinic scope.
+Try tab navigation without a mouse and verify each short reference against
+the full entry. Automated axe checks cannot establish full WCAG compliance.

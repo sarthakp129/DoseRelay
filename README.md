@@ -118,3 +118,12 @@ only on your dedicated synthetic database. This replaces all account passwords
 with the three configured values and invalidates all sessions. Restart the stack
 without the flag. Database bootstrap uses POSTGRES_PASSWORD. Java processes
 receive DB_PASSWORD for their individual role.
+
+## Review the UI
+
+Run `npm run check` from frontend for formatting, ESLint and component tests.
+The end-to-end suite checks keyboard-accessible roles, check-in and automatic
+axe scans of sign-in and resident discovery. Keep ports 15433, 15173, 18090
+and 18091 reserved during the entire run, including its database restart.
+Staff can search by the short DR- reference. Verify the full UUID before
+check-in if there is more than one match.
