@@ -29,7 +29,9 @@ export function StaffSummary({
     let current = true;
     const timer = setTimeout(
       async () => {
-        const params = new URLSearchParams({ ref: reference.trim() });
+        const params = new URLSearchParams({
+          ref: reference.trim().replace(/^DR-/i, ""),
+        });
         if (cursor) params.set("cursor", cursor);
         try {
           const result = await api<Summary>(
