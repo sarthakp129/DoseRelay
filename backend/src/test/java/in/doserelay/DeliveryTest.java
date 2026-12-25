@@ -11,9 +11,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import software.amazon.awssdk.services.sqs.*;
 import software.amazon.awssdk.services.sqs.model.*;
 
@@ -26,7 +26,9 @@ class DeliveryTest {
 
   @Test
   void failedSendRemainsRetryableAndOnlyPersistedInboxRowsAreAcknowledged(
-      @Autowired JdbcTemplate db, @Autowired Allocation allocation) {
+      @Autowired JdbcTemplate db,
+      @Autowired Allocation allocation,
+      @Autowired Directory directory) {
     UUID entry =
         db.queryForObject(
             """
@@ -50,10 +52,14 @@ SELECT drive.id,resident.id,'CONFIRMED' FROM drive,resident RETURNING id
     try (var factory = mockStatic(SqsClient.class)) {
       factory.when(SqsClient::builder).thenReturn(builder);
       try (var worker = new Worker(db, allocation, "https://queue.invalid/demo")) {
+        var failures = new java.util.concurrent.atomic.AtomicInteger(8);
         when(sqs.sendMessage(
                 org.mockito.ArgumentMatchers.<Consumer<SendMessageRequest.Builder>>any()))
-            .thenThrow(new IllegalStateException("offline"))
-            .thenReturn(SendMessageResponse.builder().build());
+            .thenAnswer(
+                call -> {
+                  if (failures.getAndDecrement() > 0) throw new IllegalStateException("offline");
+                  return SendMessageResponse.builder().build();
+                });
         worker.publish();
         assertThat(
                 db.queryForObject(
@@ -64,7 +70,27 @@ FROM outbox_events WHERE id=?
                     Boolean.class,
                     event))
             .isTrue();
-        db.update("UPDATE outbox_events SET available_at=now() WHERE id=?", event);
+        for (int i = 1; i < 8; i++) {
+          db.update("UPDATE outbox_events SET available_at=now() WHERE id=?", event);
+          worker.publish();
+        }
+        assertThat(
+                db.queryForObject(
+                    "SELECT attempts FROM outbox_events WHERE id=?", Integer.class, event))
+            .isEqualTo(8);
+        var actor =
+            db.queryForObject(
+                "INSERT INTO accounts(login,password_hash,role) VALUES"
+                    + " ('recovery','disabled','OPERATOR') RETURNING id",
+                UUID.class);
+        var operator = new Account(actor, "recovery", "OPERATOR", null);
+        directory.requeue(operator, event);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> directory.requeue(operator, event))
+            .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        assertThat(
+                db.queryForObject(
+                    "SELECT count(*) FROM outbox_requeues WHERE event_id=?", Integer.class, event))
+            .isOne();
         worker.publish();
         assertThat(
                 db.queryForObject(

@@ -31,14 +31,21 @@ class Worker implements AutoCloseable {
                 .build();
   }
 
+  @Scheduled(fixedDelay = 60000)
+  void pruneKeys() {
+    db.queryForObject("SELECT prune_request_keys()", Integer.class);
+  }
+
   @Scheduled(fixedDelay = 1000)
   void expire() {
     var drives =
         db.queryForList(
             """
-SELECT DISTINCT e.drive_id FROM appointment_entries e JOIN vaccination_drives d ON d.id=e.drive_id
-WHERE (state='OFFERED' AND expires_at<=now()) OR (state='WAITING' AND cutoff_at<=now())
-LIMIT 100
+SELECT drive_id FROM appointment_entries WHERE state='OFFERED' AND expires_at<=now()
+UNION
+SELECT d.id FROM vaccination_drives d WHERE d.cutoff_at<=now()
+  AND EXISTS (SELECT FROM appointment_entries e WHERE e.drive_id=d.id AND e.state='WAITING')
+ORDER BY 1 LIMIT 100
 """,
             UUID.class);
     boolean healthy = true;
@@ -67,7 +74,7 @@ WHERE last_seen IS NULL OR last_seen < clock_timestamp() - interval '10 seconds'
       var rows =
           db.queryForList(
               """
-UPDATE outbox_events SET lease_id=?, available_at=now()+interval '30 seconds',attempts=attempts+1
+UPDATE outbox_events SET lease_id=?, available_at=now()+interval '30 seconds',claims=claims+1
 WHERE id=(SELECT id FROM outbox_events WHERE published_at IS NULL AND attempts<8
   AND available_at<=now() ORDER BY available_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
 RETURNING id
@@ -87,8 +94,8 @@ RETURNING id
         log.warn("Delivery retry scheduled for {} ({})", event, ex.getClass().getSimpleName());
         db.update(
             """
-            UPDATE outbox_events SET lease_id=NULL,
-            available_at=now()+(power(2,attempts)+random())*interval '1 second'
+            UPDATE outbox_events SET lease_id=NULL, attempts=attempts+1,
+            available_at=now()+(power(2,attempts+1)+random())*interval '1 second'
             WHERE id=? AND lease_id=?
             """,
             event,

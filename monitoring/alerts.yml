@@ -32,3 +32,20 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: Check worker availability and offer expiration logs
+      - alert: BookingErrors
+        expr: |
+          (sum(rate(http_server_requests_seconds_count{job="doserelay",uri="/api/v1/entries",method="POST",status=~"5.."}[5m]))
+          / sum(rate(http_server_requests_seconds_count{job="doserelay",uri="/api/v1/entries",method="POST"}[5m])) > 0.01)
+          and (sum(increase(http_server_requests_seconds_count{job="doserelay",uri="/api/v1/entries",method="POST"}[5m])) >= 100)
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: Inspect booking errors and database connectivity
+      - alert: BookingLatency
+        expr: |
+          (histogram_quantile(0.95, sum by(le) (rate(http_server_requests_seconds_bucket{job="doserelay",uri="/api/v1/entries",method="POST"}[5m]))) > 1)
+          and (sum(increase(http_server_requests_seconds_count{job="doserelay",uri="/api/v1/entries",method="POST"}[5m])) >= 100)
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: Check drive locks and booking pool pressure

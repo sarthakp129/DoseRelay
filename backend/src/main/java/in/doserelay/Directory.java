@@ -165,6 +165,11 @@ ORDER BY h.changed_at DESC,n.event_id DESC LIMIT ?
         size + 1);
   }
 
+  void requeue(Account operator, UUID event) {
+    if (!db.queryForObject("SELECT requeue_failed_event(?,?)", Boolean.class, event, operator.id()))
+      throw new ResponseStatusException(CONFLICT);
+  }
+
   Map<String, Object> metrics() {
     return db.queryForMap(
         """

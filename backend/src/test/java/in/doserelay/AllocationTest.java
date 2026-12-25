@@ -347,4 +347,22 @@ FROM appointment_history h JOIN appointment_entries e ON e.id=h.entry_id WHERE e
       assertThat(second).doesNotContainAnyElementsOf(first.subList(0, 100));
     }
   }
+
+  @Test
+  void workerOnlyPurgesExpiredKeys() {
+    book(0);
+    book(1);
+    db.update(
+        "UPDATE idempotency_requests SET created_at=now()-interval '8 days' WHERE resident_id=?",
+        people.getFirst().id());
+    new Worker(db, service, "").pruneKeys();
+    assertThat(
+            db.queryForList(
+                "SELECT resident_id FROM idempotency_requests WHERE drive_id=?", UUID.class, drive))
+        .containsExactly(people.get(1).id());
+    assertThat(
+            db.queryForObject(
+                "SELECT count(*) FROM appointment_entries WHERE drive_id=?", Integer.class, drive))
+        .isEqualTo(2);
+  }
 }
