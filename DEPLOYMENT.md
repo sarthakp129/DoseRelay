@@ -127,3 +127,51 @@ retained backups, queues, log groups, alarms, images or project secrets.
 Review externally created DNS, state storage, budget subscriptions and role
 bindings separately. Do not delete shared resources. Recheck billing after usage
 records settle.
+
+## What has been verified
+
+- [x] Terraform 1.14.3 formatting, backend-disabled init with the provider lock and static validation of both configurations.
+- [x] Local PostgreSQL roles and synthetic migration, API/worker operation, browser checks and application image scans on the revisions in PROGRESS.
+- [x] Release script branches exercised with a shell fixture.
+
+## What has not been verified
+
+- [ ] Remote state creation, locking, recovery or access policy on AWS.
+- [ ] AWS plan or apply, RDS TLS handshake, live SQS redelivery or DLQ routing.
+- [ ] OIDC, ECR push, ECS rollout, alarm delivery, live rollback, actual costs and complete teardown.
+
+## State and alerts for an approved lab
+
+The independent bootstrap root is infrastructure/terraform/state. Give its
+bucket_name a globally unique value and retain bootstrap state separately in
+encrypted storage. It enables versioning, encryption, TLS and public access
+blocking. Use least-privilege access to the state prefix and its lock object.
+The optional legacy_lock_table supports a staged migration from DynamoDB
+locking. New Terraform 1.14 environments use native S3 lockfiles. DynamoDB
+locking is deprecated. Keep the legacy table disabled unless migrating.
+
+Before a separately authorized cloud run, review backend.tf.example, copy it
+to an ignored backend.local.tf with the actual bucket and region, and use
+terraform init -migrate-state after securing a backup. Confirm the remote
+state version and locking using an isolated lab before making changes.
+Keep terraform.tfvars local. The example contains placeholders only.
+
+The default monthly account budget is USD 5 and sends an alert above 80%
+of actual spend. The entire account counts. Notifications can be delayed
+and cannot halt spending. Confirm a working budget outside this stack before
+creating resources. Subscribe an approved address to alerts_topic_arn in
+SNS and confirm via email. The configuration sends no subscriptions itself.
+Check the queue alarm, ALB target 5xx counts and p95 response time. The
+worker logs a successful sweep marker no more than once per 30 seconds when
+enabled on ECS. A CloudWatch Logs filter counts markers. Three consecutive
+minutes without markers should alert. Check ECS task and log delivery
+before diagnosing a worker stall. This only detects total loss of markers.
+
+Services, ALB target alarms and the worker alarm are gated by enable_services.
+Disabling them does not stop billing for networking, RDS, log storage, queues,
+the custom metric, alarm resources or the optional state infrastructure.
+Include SNS subscriptions, budgets, log metric filters and state lock objects
+in the post-demo inventory. Retain encrypted state and its version history
+until teardown is verified. The bootstrap resources have deletion protection
+and their own lifecycle. Review residual storage and any legacy table costs
+separately. Never delete state or its history automatically.
