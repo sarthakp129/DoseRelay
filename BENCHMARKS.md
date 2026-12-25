@@ -219,3 +219,24 @@ observed at most one database lock waiter. Shared cgroup cpu.stat and
 memory.current sampled about once per second during writes and delivery
 showed 20% average use of the four-CPU quota and a peak of 19.32 GiB including
 cache and unrelated processes. These are whole-environment measurements.
+
+## Staff summary query at 20,000 waiters
+
+On PostgreSQL 17 Alpine, compare the old and new page SQL with
+`scripts/staff-benchmark.sh adf3ae7` and `scripts/staff-benchmark.sh dfcabd3`.
+Each invocation creates a separate network-isolated database, loads three
+synthetic drives in order and runs VACUUM ANALYZE before each plan. These
+fixtures isolate ranking cost and omit the occupied seat. Each value is one
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) execution as the API role.
+
+| Waiting rows | Old full query (ms) | New first page + lookahead (ms) |
+|---:|---:|---:|
+| 500 | 13.662 | 0.845 |
+| 5,000 | 957.489 | 4.184 |
+| 20,000 | 13,788.805 | 21.033 |
+
+At 20,000 the old index-only scan averaged 10,000 rows across 20,000 loops.
+The new WindowAgg had one loop over 20,000 rows. No new index was needed.
+The new query returns 101 rows instead of 20,000. This comparison excludes
+ownership, grouped totals, serialization, network and concurrent traffic.
+The old query time also exceeds the app's configured JDBC socket timeout.
