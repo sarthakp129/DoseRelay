@@ -69,3 +69,12 @@ outside Git (/workspace/maven-env and -s /workspace/settings.xml). With the cach
 ./mvnw -o clean verify also worked. Recheck tools and listeners after a restart.
 Local ports 3000, 3001, 5433 and 9090 are loopback only. Local passwords are in
 the ignored .env file. Do not print them.
+
+## Staff pagination checkpoint
+
+Revision 771b452 passed backend `./mvnw -o clean verify` (11 cases),
+frontend `npm ci --prefer-offline && npm run check && npm run build` and
+`CHROMIUM_PATH=/usr/bin/chromium scripts/e2e.sh` (7 cases). Verified paging
+and search across 101 records with check-in, plus 20,000 global ranks in
+Testcontainers. See BENCHMARKS for the page SQL comparison. Next split
+demo credentials and harden direct API access before deployment.

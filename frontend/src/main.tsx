@@ -1,3 +1,4 @@
+import { StaffSummary } from "./StaffSummary";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -48,7 +49,7 @@ function App() {
   const [metrics, setMetrics] = useState<Record<string, number>>({});
   const [selected, select] = useState("");
   const [query, setQuery] = useState("");
-  const [ref, setRef] = useState("");
+  const [refresh, setRefresh] = useState(0);
   const pending = useRef(false);
   const staff = user?.role === "STAFF";
   const operator = user?.role === "OPERATOR";
@@ -86,7 +87,7 @@ function App() {
       if (u.role === "RESIDENT") {
         setEntries(await api("/me/entries"));
         setMessages(await api("/me/inbox"));
-      } else setEntries(id ? await api("/drives/" + id + "/summary") : []);
+      } else if (id) setRefresh((n) => n + 1);
     }
   }
 
@@ -106,7 +107,7 @@ function App() {
     setMetrics({});
     select("");
     setQuery("");
-    setRef("");
+
     await load(u, "", "");
   }
   useEffect(() => {
@@ -162,7 +163,45 @@ function App() {
   }
 
   const nextOffer = entries.find((e) => e.state === "OFFERED");
-  const list = entries.filter((e) => e.id.includes(ref.trim()));
+  const renderEntries = (list: Entry[]) => (
+    <>
+      {!list.length && <p>No appointments to display.</p>}
+      {list.map((e) => (
+        <article key={e.id}>
+          <div className="row justify-between">
+            <h2>{e.name}</h2>
+            <small>{e.state.replace("_", " ")}</small>
+          </div>
+          <p>{date(e.starts_at)}</p>
+          <code>{e.id}</code>
+          {e.position && <b>Waitlist position {e.position}</b>}
+          {e.expires_at && <Countdown until={e.expires_at} />}
+          <div className="row">
+            {staff
+              ? e.state === "CONFIRMED" && (
+                  <button
+                    disabled={busy || Date.parse(e.starts_at) > Date.now()}
+                    onClick={() => change(e, "Check-in")}
+                  >
+                    Check-in
+                  </button>
+                )
+              : (e.state === "OFFERED"
+                  ? ["Accept", "Decline"]
+                  : ["WAITING", "CONFIRMED"].includes(e.state) &&
+                      Date.parse(e.starts_at) > Date.now()
+                    ? ["Cancel"]
+                    : []
+                ).map((a) => (
+                  <button disabled={busy} key={a} onClick={() => change(e, a)}>
+                    {a}
+                  </button>
+                ))}
+          </div>
+        </article>
+      ))}
+    </>
+  );
   return (
     <>
       <header>
@@ -412,7 +451,6 @@ function App() {
                                   run(async () => {
                                     await load(user, query, d.id);
                                     select(d.id);
-                                    setRef("");
                                   })
                                 }
                               >
@@ -458,79 +496,17 @@ function App() {
               </>
             )}
             {staff && tab === "My drives" && selected && (
-              <>
-                <h2 className="mt-8">
-                  {drives.find((d) => d.id === selected)?.name} ·{" "}
-                  {entries.length} records
-                </h2>
-                <div className="row my-4">
-                  {[
-                    "CONFIRMED",
-                    "CHECKED_IN",
-                    "OFFERED",
-                    "WAITING",
-                    "CANCELLED",
-                    "EXPIRED",
-                  ].map((state) => (
-                    <small key={state}>
-                      {state.replace("_", " ")}{" "}
-                      {entries.filter((e) => e.state === state).length}
-                    </small>
-                  ))}
-                </div>
-                <input
-                  placeholder="Search reference"
-                  aria-label="Search reference"
-                  value={ref}
-                  onChange={(e) => setRef(e.target.value)}
-                />
-              </>
+              <StaffSummary
+                key={selected}
+                drive={selected}
+                name={
+                  drives.find((d) => d.id === selected)?.name ?? "Appointments"
+                }
+                refresh={refresh}
+                render={renderEntries}
+              />
             )}
-            {(tab === "Appointments" || (tab === "My drives" && selected)) && (
-              <>
-                {!list.length && <p>No appointments to display.</p>}
-                {list.map((e) => (
-                  <article key={e.id}>
-                    <div className="row justify-between">
-                      <h2>{e.name}</h2>
-                      <small>{e.state.replace("_", " ")}</small>
-                    </div>
-                    <p>{date(e.starts_at)}</p>
-                    <code>{e.id}</code>
-                    {e.position && <b>Waitlist position {e.position}</b>}
-                    {e.expires_at && <Countdown until={e.expires_at} />}
-                    <div className="row">
-                      {staff
-                        ? e.state === "CONFIRMED" && (
-                            <button
-                              disabled={
-                                busy || Date.parse(e.starts_at) > Date.now()
-                              }
-                              onClick={() => change(e, "Check-in")}
-                            >
-                              Check-in
-                            </button>
-                          )
-                        : (e.state === "OFFERED"
-                            ? ["Accept", "Decline"]
-                            : ["WAITING", "CONFIRMED"].includes(e.state) &&
-                                Date.parse(e.starts_at) > Date.now()
-                              ? ["Cancel"]
-                              : []
-                          ).map((a) => (
-                            <button
-                              disabled={busy}
-                              key={a}
-                              onClick={() => change(e, a)}
-                            >
-                              {a}
-                            </button>
-                          ))}
-                    </div>
-                  </article>
-                ))}
-              </>
-            )}
+            {tab === "Appointments" && renderEntries(entries)}
             {tab === "Inbox" &&
               (!messages.length ? (
                 <p>No notifications yet.</p>

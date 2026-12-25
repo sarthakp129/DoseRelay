@@ -163,3 +163,13 @@ under Alerts. No external notification service is configured.
 The database-backed counters are reported by every API replica. Using max
 avoids counting the same queue twice. A missing scrape can also mean that a
 password changed. Test the service before declaring an outage.
+
+## Why a staff refresh became expensive
+
+For three waiting residents the old query counted 1 + 2 + 3 rows. For 20,000
+that becomes 200,010,000 visits. An index helps locate each range but still
+has to count the rows. The window function numbers each state partition in
+queue order once. Filtering the reference before ranking would incorrectly
+show a lone search result as number one. Read the WindowAgg and loops fields
+in the plans from scripts/staff-benchmark.sh. Can you explain why the counts
+and page share a repeatable-read snapshot but a later page can show changes?

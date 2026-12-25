@@ -89,6 +89,8 @@ return 409. Closed windows return 422. Transient database failures can return 50
 Nginx limits session requests by client IP in Compose. The error envelope is not yet
 uniform. See frontend/tests/journey.spec.ts for executable request examples.
 
+Staff summary now returns {items,total,counts,nextCursor}. Deploy the UI and API together. Supply size (1–500, default 100), an optional cursor from the previous page and ref for UUID substring search. Positions and six state counts cover the full authorized drive. Each request uses one consistent snapshot. Pages run newest queue number first.
+
 ## Allocation and fairness
 
 ```mermaid
