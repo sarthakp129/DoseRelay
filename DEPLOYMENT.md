@@ -17,6 +17,8 @@ flowchart TB
  Worker --> SQS --> DLQ
  API --> CW[CloudWatch]
  Worker --> CW
+ CW --> SNS[Alert topic]
+ Budget[Monthly account budget] --> SNS
  SM[Secrets Manager] --> ECS[Task execution role]
  ECR --> ECS
 ```
@@ -27,7 +29,7 @@ admit only the ALB to API port 8090, no incoming connections to the worker, and
 only the tasks to database port 5432. The API bundles React under the same origin.
 Two public and two private subnets do not make one RDS instance highly available.
 The worker alone can send, receive and delete messages on the project queue.
-The database secret and demo password are injected at startup. Restart tasks when
+Database and role-group credentials are injected at startup. Restart tasks when
 secrets rotate. Existing demo hashes require a separate authorized reset.
 
 ## Cost and approval gate
@@ -54,8 +56,8 @@ AWS Budgets notifications and a teardown timer before starting. No free tier ass
 
 1. Review infrastructure/terraform. Use Terraform 1.14.3. Run only the offline
    checks below for development. Configure encrypted private remote state with
-   versioning, locking and restricted IAM before any apply. The repository does
-   not provision a state bucket. Never commit plans, credentials, tfvars or state.
+   versioning, locking and restricted IAM before any apply. The independent
+   state configuration is optional and must be reviewed separately. Never commit plans, credentials, tfvars or state.
 2. The one-shot migration task alone receives the RDS bootstrap credential.
    Provide runtime_secret_arns for two existing distinct random passwords of at
    least 24 characters. Test role provisioning and rotation on isolated RDS. API
@@ -96,6 +98,7 @@ cd infrastructure/terraform
 terraform fmt -check
 terraform init -backend=false -lockfile=readonly
 terraform validate
+(cd state && terraform fmt -check && terraform init -backend=false -lockfile=readonly && terraform validate)
 ```
 
 ```mermaid

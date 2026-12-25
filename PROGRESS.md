@@ -121,3 +121,8 @@ capture project on port 15433. Running the full sequence serially passed.
 Captured the local two-session flow with Chromium. MIT license selected
 by the owner. The GitHub integration denied description and topic updates
 (HTTP 403). Next validate the state bootstrap and demo alarms.
+
+### Optional AWS lab
+At cbd0671 the local suite passed 16 Java, 2 component and 11 browser tests.
+Terraform 1.14.3 fmt -check, init -backend=false -lockfile=readonly and validate
+passed in both roots. No plan or apply.
