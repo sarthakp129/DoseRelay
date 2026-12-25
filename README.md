@@ -2,7 +2,13 @@
 
 **Reliable appointments. Fair access. Fewer wasted slots.**
 
-A cloud-native vaccination appointment and automated waitlist management demo.
+DoseRelay allocates limited vaccination appointments across multiple API replicas.
+A cancellation reserves the seat for the next eligible waiter, with a five-minute
+acceptance window. Try the race locally, inspect the SQL and see how notifications recover.
+
+**Locally verified. AWS Terraform validated. No live AWS deployment.**
+[Evidence](BENCHMARKS.md) · [System design](ARCHITECTURE.md) · [Deployment limits](DEPLOYMENT.md)
+
 Only synthetic accounts and drives. This is an engineering project with no authority
 to schedule real vaccinations. Never enter medical information or real identities.
 
@@ -28,8 +34,8 @@ Open http://127.0.0.1:3000 locally. Compose copies the verified build outputs
 into non-root containers. Rebuild the JAR and web bundle after source changes.
 The default Compose profile starts only PostgreSQL on loopback port 5433.
 
-The setup script creates a private ignored .env file. Use its DEMO_PASSWORD
-for the synthetic accounts below. Keep it local. Existing values are preserved.
+The setup script creates a private ignored .env file. Use DEMO_PASSWORD for residents,
+STAFF_PASSWORD for staff and OPERATOR_PASSWORD for the operator and Prometheus. Keep it local. Existing values are preserved.
 The one-shot migrate service applies Flyway, provisions separate API and worker
 database logins and seeds an empty accounts table. Use a dedicated PostgreSQL cluster.
 The migration container should exit with code 0. Password changes do not
@@ -73,3 +79,23 @@ database. Only use the additional -v option when intentionally deleting local da
 - [Measured results and reproduction](BENCHMARKS.md)
 - [Cloud preparation and teardown](DEPLOYMENT.md)
 - [Verified scope, limitations and remaining work](PROGRESS.md)
+
+## Security and upgrades
+
+Setup generates distinct credentials for role groups. Residents still share a
+demo password and both staff share another. Keep the demo private. BCrypt,
+CSRF, JDBC sessions, role and clinic checks, separate database users, CSP and
+nosniff are enabled. Spring adds HSTS on secure requests. The AWS target uses
+native proxy handling behind an ALB-only security group. Never expose it directly.
+The form-login limiter allows ten attempts per username and 600 per immediate
+network peer in a one-minute window across replicas. Nginx additionally limits
+login traffic. Monitoring Basic authentication is outside this form-login rule.
+There is no WAF, automatic rotation or general per-user write quota.
+
+Existing shared-password demo volumes require explicit rotation. Run scripts/setup.sh,
+rebuild the images, stop API and worker traffic, then run
+`ROTATE_DEMO_CREDENTIALS=true docker compose --profile app run --rm migrate`
+only on your dedicated synthetic database. This replaces all account passwords
+with the three configured values and invalidates all sessions. Restart the stack
+without the flag. Database bootstrap uses POSTGRES_PASSWORD. Java processes
+receive DB_PASSWORD for their individual role.

@@ -10,7 +10,6 @@ import org.springframework.scheduling.annotation.*;
 import org.springframework.stereotype.Component;
 
 @Component
-@EnableScheduling
 @Profile("!worker & !migrate")
 class Telemetry {
   private final Directory directory;

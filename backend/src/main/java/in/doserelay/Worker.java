@@ -11,7 +11,6 @@ import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.sqs.SqsClient;
 
 @Component
-@EnableScheduling
 @Profile("worker")
 class Worker implements AutoCloseable {
   private static final Logger log = LoggerFactory.getLogger(Worker.class);

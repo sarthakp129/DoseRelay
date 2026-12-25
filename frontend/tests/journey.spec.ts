@@ -9,7 +9,11 @@ async function login(client: APIRequestContext, username: string) {
   const res = await client.post(api + "/session", {
     form: {
       username,
-      password: process.env.DEMO_PASSWORD!,
+      password: username.startsWith("staff")
+        ? process.env.STAFF_PASSWORD!
+        : username === "operator"
+          ? process.env.OPERATOR_PASSWORD!
+          : process.env.DEMO_PASSWORD!,
       _csrf: await token(),
     },
   });
@@ -206,7 +210,7 @@ test("staff creates, publishes and checks in a resident using the portal", async
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   await page.getByLabel("Demo account").fill("staff1");
-  await page.getByLabel("Password").fill(process.env.DEMO_PASSWORD!);
+  await page.getByLabel("Password").fill(process.env.STAFF_PASSWORD!);
   await click("Sign in");
   await click("Create drive");
   const ist = (h: number) =>
@@ -270,8 +274,37 @@ test("staff creates, publishes and checks in a resident using the portal", async
   ).toContainText("CHECKED IN");
   await click("Sign out");
   await page.getByLabel("Demo account").fill("operator");
-  await page.getByLabel("Password").fill(process.env.DEMO_PASSWORD!);
+  await page.getByLabel("Password").fill(process.env.OPERATOR_PASSWORD!);
   await click("Sign in");
   await expect(page.getByRole("heading", { name: "Operations" })).toBeVisible();
   await expect(page.getByText("RECOVERED", { exact: true })).toBeVisible();
+});
+
+test("direct API security and cross-replica login limits", async ({
+  request,
+}) => {
+  const url = api + "/ops/prometheus";
+  for (const [password, expected] of [
+    [process.env.DEMO_PASSWORD!, 401],
+    [process.env.OPERATOR_PASSWORD!, 200],
+  ] as const) {
+    const res = await request.get(url, {
+      headers: {
+        Authorization:
+          "Basic " + Buffer.from("operator:" + password).toString("base64"),
+      },
+    });
+    expect(res.status()).toBe(expected);
+    expect(res.headers()["content-security-policy"]).toContain(
+      "frame-ancestors 'none'",
+    );
+  }
+  const token = (await (await request.get(api + "/csrf")).json()).token;
+  for (let i = 1; i <= 11; i++) {
+    const r = await request.post((i % 2 ? api : replica) + "/session", {
+      form: { username: "resident487", password: "wrong", _csrf: token },
+    });
+    expect(r.status()).toBe(i <= 10 ? 401 : 429);
+    if (i === 11) expect(r.headers()["retry-after"]).toBe("60");
+  }
 });

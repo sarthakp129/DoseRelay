@@ -14,6 +14,29 @@ import org.springframework.web.bind.annotation.*;
 @Profile("!worker & !migrate")
 @RestController
 class Security {
+  private final JdbcTemplate db;
+
+  Security(JdbcTemplate db) {
+    this.db = db;
+  }
+
+  @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 600000, initialDelay = 600000)
+  void cleanLimits() {
+    db.update("DELETE FROM login_limits WHERE started_at<now()-interval '10 minutes'");
+  }
+
+  private HttpSecurity secure(HttpSecurity http) throws Exception {
+    return http.headers(
+        h ->
+            h.contentSecurityPolicy(
+                    c ->
+                        c.policyDirectives(
+                            "default-src 'self'; frame-ancestors 'none'; object-src 'none'"))
+                .contentTypeOptions(org.springframework.security.config.Customizer.withDefaults())
+                .httpStrictTransportSecurity(
+                    t -> t.maxAgeInSeconds(31536000).includeSubDomains(false)));
+  }
+
   @Bean
   BCryptPasswordEncoder encoder() {
     return new BCryptPasswordEncoder(12);
@@ -44,7 +67,8 @@ class Security {
   @Bean
   @org.springframework.core.annotation.Order(1)
   SecurityFilterChain metrics(HttpSecurity http) throws Exception {
-    return http.securityMatcher("/api/v1/ops/prometheus")
+    return secure(http)
+        .securityMatcher("/api/v1/ops/prometheus")
         .authorizeHttpRequests(a -> a.anyRequest().hasRole("OPERATOR"))
         .httpBasic(org.springframework.security.config.Customizer.withDefaults())
         .requestCache(c -> c.disable())
@@ -53,7 +77,12 @@ class Security {
 
   @Bean
   SecurityFilterChain chain(HttpSecurity http) throws Exception {
-    return http.authorizeHttpRequests(
+    return secure(http)
+        .addFilterBefore(
+            new LoginLimit(db),
+            org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
+                .class)
+        .authorizeHttpRequests(
             auth ->
                 auth.requestMatchers("/api/v1/ops/health/**", "/api/v1/csrf", "/error")
                     .permitAll()
@@ -79,7 +108,7 @@ class Security {
                             .EndpointRequest.toAnyEndpoint())
                     .denyAll()
                     .requestMatchers("/api/v1/ops/**")
-                    .permitAll()
+                    .denyAll()
                     .anyRequest()
                     .denyAll())
         .requestCache(c -> c.disable())
@@ -96,7 +125,11 @@ class Security {
                             "DELETE".equals(req.getMethod())
                                 && "/api/v1/session".equals(req.getServletPath()))
                     .logoutSuccessHandler((req, res, a) -> res.setStatus(204)))
-        .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> res.setStatus(401)))
+        .exceptionHandling(
+            e ->
+                e.authenticationEntryPoint(
+                    (req, res, ex) ->
+                        res.setStatus(req.getRequestURI().startsWith("/api/v1/ops/") ? 404 : 401)))
         .build();
   }
 }

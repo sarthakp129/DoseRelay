@@ -173,3 +173,12 @@ queue order once. Filtering the reference before ranking would incorrectly
 show a lone search result as number one. Read the WindowAgg and loops fields
 in the plans from scripts/staff-benchmark.sh. Can you explain why the counts
 and page share a repeatable-read snapshot but a later page can show changes?
+
+## Shared login limits
+
+One in-memory counter on each API would let the same user get twice the
+attempts with two replicas. An atomic PostgreSQL upsert increments one shared
+counter before bcrypt. Test the boundary with alternating replicas. A fixed
+window permits a burst at reset. A shared NAT can group different users.
+Role checks remain necessary even when the three account groups use distinct
+passwords. Request IDs correlate log lines, and never authorize requests.

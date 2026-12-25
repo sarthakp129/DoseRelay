@@ -78,3 +78,12 @@ frontend `npm ci --prefer-offline && npm run check && npm run build` and
 and search across 101 records with check-in, plus 20,000 global ranks in
 Testcontainers. See BENCHMARKS for the page SQL comparison. Next split
 demo credentials and harden direct API access before deployment.
+
+## Security checkpoint
+
+073c0b2 passed the same Maven, npm and browser commands as 771b452 (12 Java,
+8 Playwright). Terraform 1.14.3 validate passed. The first browser attempt
+failed because the harness regenerated passwords after seeding. The fixed run
+verified operator Basic auth, the eleventh cross-replica login returning 429,
+CSP and check-in. No AWS calls. Next add serialized deferred capacity checks
+and bounded list cursors.

@@ -61,7 +61,9 @@ AWS Budgets notifications and a teardown timer before starting. No free tier ass
    least 24 characters. Test role provisioning and rotation on isolated RDS. API
    and worker execution roles have separate Secrets Manager permissions.
 3. Supply an existing ACM certificate, matching DNS, authorized client /32 and
-   an existing Secrets Manager ARN for a 16–64 character synthetic password.
+   three distinct Secrets Manager ARNs for resident, staff and operator synthetic
+   passwords (16–64 printable ASCII characters excluding spaces). Use demo_password_secret_arn,
+   staff_password_secret_arn and operator_password_secret_arn.
    Keep secrets out of Terraform variables. Review service availability, quotas
    and the provider plan. Only with separate permission bootstrap the ECR
    repository before the first immutable image. The stack expects an existing

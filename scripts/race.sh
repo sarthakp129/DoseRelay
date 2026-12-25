@@ -12,6 +12,7 @@ if [[ ${WRITE_STEPS:-0} == 1 ]]; then
 fi
 export COMPOSE_PROJECT_NAME="drrace$(openssl rand -hex 5)" COMPOSE_PROFILES=app DB_PORT=16435 WEB_PORT=13001
 export API_DB_PASSWORD="$(openssl rand -hex 24)" WORKER_DB_PASSWORD="$(openssl rand -hex 24)"
+export STAFF_PASSWORD="$(openssl rand -hex 16)" OPERATOR_PASSWORD="$(openssl rand -hex 16)"
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)" DEMO_PASSWORD="$(openssl rand -hex 16)"
 cleanup() {
   local status=$?
