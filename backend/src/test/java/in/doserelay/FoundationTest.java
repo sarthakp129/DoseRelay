@@ -48,4 +48,29 @@ class FoundationTest {
         .andExpect(
             header().string("X-Request-ID", org.hamcrest.Matchers.matchesPattern("[a-f0-9-]{36}")));
   }
+
+  @Test
+  void dataErrorsUseSafeProblemDetails() throws Exception {
+    var mvc =
+        org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
+                new FailureFixture())
+            .setControllerAdvice(new Errors())
+            .build();
+    for (int code : new int[] {409, 503}) {
+      mvc.perform(get("/failure/" + code))
+          .andExpect(status().is(code))
+          .andExpect(jsonPath("$.status").value(code))
+          .andExpect(jsonPath("$.title").exists())
+          .andExpect(jsonPath("$.detail").doesNotExist());
+    }
+  }
+
+  @org.springframework.web.bind.annotation.RestController
+  class FailureFixture {
+    @org.springframework.web.bind.annotation.GetMapping("/failure/{code}")
+    void fail(@org.springframework.web.bind.annotation.PathVariable int code) {
+      if (code == 409) throw new org.springframework.dao.DuplicateKeyException("private");
+      throw new org.springframework.jdbc.CannotGetJdbcConnectionException("private");
+    }
+  }
 }

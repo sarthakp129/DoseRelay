@@ -9,14 +9,21 @@ record Account(UUID id, String login, String role, UUID clinic) {}
 @org.springframework.stereotype.Component
 record Accounts(JdbcTemplate db) {
   Account current(Principal user) {
-    return db.queryForObject(
-        "SELECT * FROM accounts WHERE login=?",
-        (r, i) ->
-            new Account(
-                r.getObject("id", UUID.class),
-                r.getString("login"),
-                r.getString("role"),
-                r.getObject("clinic_id", UUID.class)),
-        user.getName());
+    return db
+        .query(
+            "SELECT * FROM accounts WHERE login=?",
+            (r, i) ->
+                new Account(
+                    r.getObject("id", UUID.class),
+                    r.getString("login"),
+                    r.getString("role"),
+                    r.getObject("clinic_id", UUID.class)),
+            user.getName())
+        .stream()
+        .findFirst()
+        .orElseThrow(
+            () ->
+                new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.UNAUTHORIZED));
   }
 }

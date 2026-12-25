@@ -216,3 +216,13 @@ and one minute of sustained breach. These alerts signal short-term trouble.
 They do not demonstrate a 28-day result. A 1% error budget permits 100 server
 errors per 10,000 attempts. Inspect pool acquisition and lock waiters before
 tuning concurrency. External alert routing is still pending.
+
+## Following one failed request
+
+Find the response X-Request-ID, match it to requestId in the problem body,
+then look for that value in application logs. The server accepts bounded
+safe incoming IDs for correlation. These IDs can be reused by clients and
+are unsuitable for authentication. MVC advice handles controller errors
+while security filters need their own writers. JaCoCo covers the Maven test
+JVM. Browser journeys start separate applications and do not increase that
+report's percentages.

@@ -103,3 +103,11 @@ Playwright cases), plus scripts/check-alerts.sh. Tested eight mocked send
 failures, audited single requeue, role denial, replay retention and delivery.
 Two synthetic worker lookup comparisons are in BENCHMARKS. Next unify the
 API error contract and add OpenAPI and CI coverage.
+
+## API contracts checkpoint
+
+2fe3f98 passed backend ./mvnw -o clean verify (16 tests), frontend npm ci
+--prefer-offline, npm run check, npm run build and scripts/e2e.sh with
+system Chromium (10 passed). Verified generated OpenAPI for booking and
+problem responses. JaCoCo created backend/target/site/jacoco. The weekly
+npm audit is independent of PR CI. Next run component and accessibility tests.

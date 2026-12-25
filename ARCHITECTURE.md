@@ -86,8 +86,7 @@ Use a fresh CSRF token after login. The booking payload is one UUID, so comparin
 drive IDs is sufficient for the current request model. Unauthorized access returns
 401 or 403. Ownership checks can return 404. Invalid transitions and changed keys
 return 409. Closed windows return 422. Transient database failures can return 503.
-Nginx limits session requests by client IP in Compose. The error envelope is not yet
-uniform. See frontend/tests/journey.spec.ts for executable request examples.
+Application error responses use application/problem+json with status, title and requestId. Match the X-Request-ID response header to local logs. Proxy errors can differ. Operators can GET /v3/api-docs for generated MVC routes. Form login and logout run in Spring Security filters and are listed above. See frontend/tests/journey.spec.ts for contract checks.
 
 Staff summary now returns {items,total,counts,nextCursor}. Deploy the UI and API together. Supply size (1–500, default 100), an optional cursor from the previous page and ref for UUID substring search. Positions and six state counts cover the full authorized drive. Each request uses one consistent snapshot. Pages run newest queue number first.
 

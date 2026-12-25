@@ -70,7 +70,14 @@ class Security {
     return secure(http)
         .securityMatcher("/api/v1/ops/prometheus")
         .authorizeHttpRequests(a -> a.anyRequest().hasRole("OPERATOR"))
-        .httpBasic(org.springframework.security.config.Customizer.withDefaults())
+        .httpBasic(
+            b ->
+                b.authenticationEntryPoint(
+                    (req, res, err) -> {
+                      res.setHeader("WWW-Authenticate", "Basic realm=\"metrics\"");
+                      Errors.write(res, 401);
+                    }))
+        .exceptionHandling(e -> e.accessDeniedHandler((req, res, err) -> Errors.write(res, 403)))
         .requestCache(c -> c.disable())
         .build();
   }
@@ -86,7 +93,8 @@ class Security {
             auth ->
                 auth.requestMatchers("/api/v1/ops/health/**", "/api/v1/csrf", "/error")
                     .permitAll()
-                    .requestMatchers("/api/v1/ops/summary", "/api/v1/ops/outbox/*/requeue")
+                    .requestMatchers(
+                        "/v3/api-docs", "/api/v1/ops/summary", "/api/v1/ops/outbox/*/requeue")
                     .hasRole("OPERATOR")
                     .requestMatchers("/api/v1/me")
                     .authenticated()
@@ -116,7 +124,7 @@ class Security {
             f ->
                 f.loginProcessingUrl("/api/v1/session")
                     .successHandler((req, res, a) -> res.setStatus(204))
-                    .failureHandler((req, res, e) -> res.setStatus(401))
+                    .failureHandler((req, res, e) -> Errors.write(res, 401))
                     .permitAll())
         .logout(
             l ->
@@ -127,9 +135,16 @@ class Security {
                     .logoutSuccessHandler((req, res, a) -> res.setStatus(204)))
         .exceptionHandling(
             e ->
-                e.authenticationEntryPoint(
-                    (req, res, ex) ->
-                        res.setStatus(req.getRequestURI().startsWith("/api/v1/ops/") ? 404 : 401)))
+                e.accessDeniedHandler((req, res, err) -> Errors.write(res, 403))
+                    .authenticationEntryPoint(
+                        (req, res, ex) ->
+                            Errors.write(
+                                res,
+                                req.getRequestURI().startsWith("/api/v1/ops/")
+                                        && !req.getRequestURI().equals("/api/v1/ops/summary")
+                                        && !req.getRequestURI().startsWith("/api/v1/ops/outbox/")
+                                    ? 404
+                                    : 401)))
         .build();
   }
 }
