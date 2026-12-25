@@ -130,6 +130,7 @@ resource "aws_ecs_task_definition" "app" {
     environment = [
       { name = "SPRING_PROFILES_ACTIVE", value = each.key == "migrate" ? "migrate,demo" : each.key },
       { name = "SERVER_ADDRESS", value = "0.0.0.0" },
+      { name = "SWEEP_HEARTBEAT_LOG", value = tostring(each.key == "worker") },
       { name = "SERVER_FORWARD_HEADERS_STRATEGY", value = "native" },
       { name = "SERVER_SERVLET_SESSION_COOKIE_SECURE", value = "true" },
       { name = "SPRING_DATASOURCE_URL", value = "jdbc:postgresql://${aws_db_instance.demo.endpoint}/doserelay?sslmode=verify-full&sslrootcert=/app/rds.pem" },

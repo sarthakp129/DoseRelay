@@ -1,0 +1,10 @@
+region = "ap-south-1"
+enable_services = false
+demo_cidr = "192.0.2.1/32"
+certificate_arn = "REPLACE_ACM_ARN"
+demo_password_secret_arn = "REPLACE_RESIDENT_SECRET_ARN"
+staff_password_secret_arn = "REPLACE_STAFF_SECRET_ARN"
+operator_password_secret_arn = "REPLACE_OPERATOR_SECRET_ARN"
+runtime_secret_arns = { api = "REPLACE_API_SECRET_ARN", worker = "REPLACE_WORKER_SECRET_ARN" }
+image_digest = "sha256:REPLACE_64_HEX_DIGEST"
+budget_usd = "5"

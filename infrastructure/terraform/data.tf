@@ -34,6 +34,8 @@ resource "aws_sqs_queue" "notifications" {
   })
 }
 resource "aws_cloudwatch_metric_alarm" "dead" {
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
   alarm_name          = "doserelay-dead-letters"
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0

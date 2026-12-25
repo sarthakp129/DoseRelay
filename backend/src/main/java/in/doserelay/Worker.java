@@ -19,6 +19,11 @@ class Worker implements AutoCloseable {
   private final String queue;
   private final SqsClient sqs;
 
+  @Value("${sweep.heartbeat.log:false}")
+  private boolean heartbeatLog;
+
+  private Long lastMarker;
+
   Worker(JdbcTemplate db, Allocation allocation, @Value("${queue.url:}") String queue) {
     this.db = db;
     this.allocation = allocation;
@@ -58,11 +63,19 @@ ORDER BY 1 LIMIT 100
       }
     }
     if (healthy) {
-      db.update(
-          """
+      int changed =
+          db.update(
+              """
 UPDATE worker_heartbeat SET last_seen=clock_timestamp()
 WHERE last_seen IS NULL OR last_seen < clock_timestamp() - interval '10 seconds'
 """);
+      if (heartbeatLog && changed == 1) {
+        long now = System.nanoTime();
+        if (lastMarker == null || now - lastMarker >= Duration.ofSeconds(30).toNanos()) {
+          log.info("DoseRelay sweep healthy");
+          lastMarker = now;
+        }
+      }
     }
   }
 

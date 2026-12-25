@@ -44,6 +44,8 @@ jobs:
           terraform_version: 1.14.3
       - run: terraform fmt -check && terraform init -backend=false -lockfile=readonly && terraform validate
         working-directory: infrastructure/terraform
+      - run: terraform fmt -check && terraform init -backend=false -lockfile=readonly && terraform validate
+        working-directory: infrastructure/terraform/state
       - name: Scan Terraform configuration
         run: |
           docker run --rm -v "$PWD/infrastructure:/src:ro" \

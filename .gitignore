@@ -13,3 +13,4 @@ frontend/test-results/
 *.tfvars
 *.tfplan
 *.pem
+infrastructure/terraform/backend.local.tf

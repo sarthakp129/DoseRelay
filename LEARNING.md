@@ -240,3 +240,15 @@ two bookings to share that prefix. The full UUID remains visible and is the
 only identifier sent to check-in. The server still verifies clinic scope.
 Try tab navigation without a mouse and verify each short reference against
 the full entry. Automated axe checks cannot establish full WCAG compliance.
+
+## Why the cloud lab is optional
+
+Running two local APIs is enough to show why a Java lock cannot guard a shared
+seat. An AWS lab would test different questions. Can a replacement task reach
+the private database? Can it read only its own secrets? Does the alarm arrive
+if expiry stops? Static Terraform checks cannot answer these.
+
+A state file maps a resource in code to the remote resource ID. Keep it outside
+the demo stack so deleting the demo cannot wipe the mapping. S3 versioning
+helps recover a previous state file, and locking prevents concurrent writers.
+The budget alert is an early warning. It does not stop charges.
