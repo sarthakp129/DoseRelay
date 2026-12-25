@@ -17,7 +17,6 @@ trap cleanup EXIT
 docker compose up -d --wait db
 DB_PASSWORD="$POSTGRES_PASSWORD" java -jar backend/target/doserelay-0.1.0-SNAPSHOT.jar --spring.profiles.active=migrate,demo >"$log/migrate" 2>&1 || { tail -30 "$log/migrate"; exit 1; }
 docker compose exec -T db psql -U doserelay -v ON_ERROR_STOP=1 <tests/deployment/permissions.sql
-export STAFF_PASSWORD="$(openssl rand -hex 16)" OPERATOR_PASSWORD="$(openssl rand -hex 16)"
 export DB_PASSWORD="$API_DB_PASSWORD" SPRING_PROFILES_ACTIVE=api
 java -jar backend/target/doserelay-0.1.0-SNAPSHOT.jar --server.port=18090 >"$log/api" 2>&1 &
 api=$!
