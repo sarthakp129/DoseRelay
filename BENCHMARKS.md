@@ -1,11 +1,89 @@
 # Local evidence
 
+## Five paired runs with 500 residents
+
+The question was whether 500 synthetic residents could book against one drive
+with 100 seats. A passing run needed exactly 100 confirmed, 400 waiting, no
+failed HTTP attempts, valid SQL invariants and one matching inbox row per booking.
+Every burst missed the separate 500 ms p95 target.
+
+| Trial | Burst p95 / p99 (ms) | Burst waiting | Paced p95 / p99 (ms) | Paced waiting |
+|---|---:|---:|---:|---:|
+| 1 | 3090 / 3240 | 400 | 85.61 / 270.66 | 400 |
+| 2 | 5070 / 5170 | **394 (failed)** | 158.96 / 279 | 400 |
+| 3 | 3110 / 3740 | 400 | 20.97 / 86.15 | 400 |
+| 4 | 3120 / 3190 | 400 | 24.09 / 47.78 | 400 |
+| 5 | 3090 / 3150 | 400 | 30.72 / 124.69 | 400 |
+
+| Median across runs (min–max) | Burst 4/5 passed | Paced 5/5 passed |
+|---|---:|---:|
+| Booking p95 (ms) | 3110 (3090–5070) | 30.72 (20.97–158.96) |
+| Booking p99 (ms) | 3240 (3150–5170) | 124.69 (47.78–279) |
+| All HTTP requests/s including setup and idle time | 15.297 (15.100–15.310) | 13.809 (13.799–13.813) |
+
+All ten runs confirmed 100 and passed SQL checks for capacity, duplicate active
+entries and missing outbox events. Nine had 0/2501 failed HTTP attempts and
+500 matching deliveries. Burst 2 had 11/2498 failed attempts (0.44%), including
+one failed login and five rejected bookings (three 400, two 403). Six residents
+had no booking. The count gate stopped the run before inbox verification.
+The API logged pool acquisition timeouts during setup. The tagged client could
+continue with missing setup data. These observations cannot explain each error.
+The newer client stops the affected iteration and logs the failed step and request ID.
+
+Each run used 500 k6 virtual users, one iteration each, with a 160-second
+preparation window. Burst writes shared one start time. Paced writes targeted
+10/s for 10 s, 25/s for 6 s and 50/s for 5 s. Median step p95s were 71.97,
+26.25 and 29.23 ms respectively. Later writes mostly joined the queue.
+These short tests cannot establish sustained throughput or production capacity.
+
+**Setup.** Clean benchmark-v1 worktree at 9961fe582adb5fee65a628145de382a105bd5111.
+The backend artifact came from 04080bd with identical backend sources.
+Linux x86-64, rootless Docker, PostgreSQL 17, two API replicas and one worker
+on CPUs 0–2, k6 on CPU 4. These processes shared a four-CPU quota and 32 GiB
+limit. Other work overlapped some trials including the failed run. CPU affinity
+does not reserve CPU time. Per-container utilization was not captured.
+
+### Repeat the series
+
+Use a Linux host with glibc, taskset, cgroup v2 and those CPU IDs available.
+From current main, build in a separate checkout. Allow about an hour.
+The series prints a temporary results directory. Keep raw logs private.
+Both commands that evaluate trials exit nonzero if any trial fails.
+
+~~~bash
+git worktree add --detach ../dose-bench benchmark-v1
+(
+  set -e
+  cd ../dose-bench
+  (cd backend && ./mvnw clean verify)
+  (cd frontend && npm ci && npm run check && npm run build)
+  scripts/benchmark-series.sh
+)
+# Back on main, substitute the printed results path
+node scripts/benchmark-report.mjs /path/to/results
+~~~
+
+The manual GitHub workflow **Reproduce benchmark v1** checks out the pinned
+tag revision and runs one unpinned burst. It also requires booking p95 below
+500 ms. That experimental check would fail all five local bursts. It runs
+separately from pull request verification.
+
+### Separate check of the updated client
+
+At 96c4c9a, one local `scripts/race.sh 500` run without CPU pinning returned
+100 confirmed, 400 waiting and 500 matching deliveries. SQL integrity passed.
+There were 0/2501 failed HTTP attempts, 15.292 total HTTP requests/s including
+setup and a booking p95/p99 of 3.30/3.37 s. This run exercises the new setup
+checks. It does not establish that the earlier failure was fixed.
+
+## Earlier experiments
+
 Unless a revision is specified, measurements are from the uncommitted DoseRelay working tree based on
 577c735. That commit alone does not contain the code. No external systems were
 load tested. Changes during development and other processes sharing the host
 make these observations unsuitable for a production capacity or uptime claim.
 
-## Reproduce
+### Reproduce individual scenarios
 
 Build both projects as in README. Use the Docker daemon on an authorized local
 machine. The runner creates a new randomly named project with its own database,

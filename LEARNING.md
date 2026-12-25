@@ -252,3 +252,21 @@ A state file maps a resource in code to the remote resource ID. Keep it outside
 the demo stack so deleting the demo cannot wipe the mapping. S3 versioning
 helps recover a previous state file, and locking prevents concurrent writers.
 The budget alert is an early warning. It does not stop charges.
+
+## Explain the failed burst
+
+Start with a blank page and draw three numbers from the second burst in
+[BENCHMARKS.md](BENCHMARKS.md). There were 500 residents, 100 confirmations
+and 394 waiting entries. Where did the other six go?
+
+One login failed and five booking requests were rejected. The database
+checks only see committed rows. They can detect a drive with 101 occupied
+seats, but they cannot tell you that someone never reached the booking
+service. That is why the test also checks HTTP results and total rows.
+
+Try explaining this out loud with the code closed. Then open tests/load/race.js
+and follow one user from CSRF token to login, drive lookup and booking. If a
+lookup fails, why is it useful to stop there? Which request ID would you use
+to find the cause? A connection timeout is a clue. To test it, compare pool
+waits and CPU throttling during setup across repeated runs with one variable
+changed at a time.
