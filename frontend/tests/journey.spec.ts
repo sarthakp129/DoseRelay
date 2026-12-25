@@ -247,13 +247,22 @@ test("staff creates, publishes and checks in a resident using the portal", async
       "-v",
       "ON_ERROR_STOP=1",
       "-c",
-      "UPDATE vaccination_drives SET cutoff_at=now()-interval '2 minutes',starts_at=now()-interval '1 minute' WHERE id='" +
+      "INSERT INTO appointment_entries(resident_id,drive_id,state) SELECT id,'" +
+        driveId +
+        "','CANCELLED' FROM accounts WHERE role='RESIDENT' AND login<>'resident7' LIMIT 100; " +
+        "UPDATE vaccination_drives SET cutoff_at=now()-interval '2 minutes',starts_at=now()-interval '1 minute' WHERE id='" +
         driveId +
         "'",
     ],
     { cwd: ".." },
   );
   await drive.getByRole("button", { name: "Manage" }).click();
+  await expect(page.getByText(/101 records/)).toBeVisible();
+  await expect(page.getByText(entry)).toHaveCount(0);
+  await click("Next");
+  await expect(page.getByText(entry)).toBeVisible();
+  await click("Previous");
+  await expect(page.getByText(entry)).toHaveCount(0);
   await page.getByLabel("Search reference").fill(entry);
   await click("Check-in");
   await expect(

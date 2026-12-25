@@ -67,7 +67,8 @@ GROUP BY d.id,c.id ORDER BY d.starts_at DESC LIMIT 100
         != 1) throw new ResponseStatusException(CONFLICT);
   }
 
-  record Summary(List<Map<String,Object>> items, long total, Map<String,Long> counts, String nextCursor) {}
+  record Summary(
+      List<Map<String, Object>> items, long total, Map<String, Long> counts, String nextCursor) {}
 
   // Rank the full queue before applying search or cursor filters.
   private static final String STAFF_PAGE =
@@ -84,24 +85,40 @@ LIMIT ?
 """;
 
   @org.springframework.transaction.annotation.Transactional(
-      readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+      readOnly = true,
+      isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
   public Summary summary(Account user, UUID drive, long cursor, int size, String ref) {
     if (!db.queryForObject(
-            "SELECT EXISTS(SELECT FROM vaccination_drives WHERE id=? AND clinic_id=?)",
-            Boolean.class, drive, user.clinic())) throw new ResponseStatusException(NOT_FOUND);
-    Map<String,Long> counts=new LinkedHashMap<>();
-    for(String state:List.of("WAITING","CONFIRMED","OFFERED","CHECKED_IN","CANCELLED","EXPIRED"))
-      counts.put(state,0L);
-    db.query("SELECT state,count(*) FROM appointment_entries WHERE drive_id=? GROUP BY state",
-        rs -> { counts.put(rs.getString(1),rs.getLong(2)); },drive);
-    var rows=db.queryForList(STAFF_PAGE,user.clinic(),drive,cursor,"%"+ref.toLowerCase(Locale.ROOT)+"%",size+1);
-    String next=null;
-    if(rows.size()>size){
+        "SELECT EXISTS(SELECT FROM vaccination_drives WHERE id=? AND clinic_id=?)",
+        Boolean.class,
+        drive,
+        user.clinic())) throw new ResponseStatusException(NOT_FOUND);
+    Map<String, Long> counts = new LinkedHashMap<>();
+    for (String state :
+        List.of("WAITING", "CONFIRMED", "OFFERED", "CHECKED_IN", "CANCELLED", "EXPIRED"))
+      counts.put(state, 0L);
+    db.query(
+        "SELECT state,count(*) FROM appointment_entries WHERE drive_id=? GROUP BY state",
+        rs -> {
+          counts.put(rs.getString(1), rs.getLong(2));
+        },
+        drive);
+    var rows =
+        db.queryForList(
+            STAFF_PAGE,
+            user.clinic(),
+            drive,
+            cursor,
+            "%" + ref.toLowerCase(Locale.ROOT) + "%",
+            size + 1);
+    String next = null;
+    if (rows.size() > size) {
       rows.removeLast();
-      next=rows.getLast().get("queue_no").toString();
+      next = rows.getLast().get("queue_no").toString();
     }
     rows.forEach(row -> row.remove("queue_no"));
-    return new Summary(rows,counts.values().stream().mapToLong(Long::longValue).sum(),counts,next);
+    return new Summary(
+        rows, counts.values().stream().mapToLong(Long::longValue).sum(), counts, next);
   }
 
   List<Map<String, Object>> entries(Account user) {
@@ -112,7 +129,8 @@ CASE WHEN state='WAITING' THEN (SELECT count(*) FROM appointment_entries w
   WHERE w.drive_id=e.drive_id AND w.state='WAITING' AND w.queue_no<=e.queue_no) END AS position
 FROM appointment_entries e JOIN vaccination_drives d ON d.id=e.drive_id JOIN clinics c ON c.id=d.clinic_id
 WHERE e.resident_id=? ORDER BY e.queue_no DESC
-""",user.id());
+""",
+        user.id());
   }
 
   List<Map<String, Object>> inbox(Account user) {

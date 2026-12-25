@@ -12,12 +12,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.*;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
 @org.springframework.test.annotation.DirtiesContext
-@SpringBootTest(properties="spring.flyway.enabled=true")
+@SpringBootTest(properties = "spring.flyway.enabled=true")
 class AllocationTest {
   @Container @ServiceConnection
   static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -238,5 +238,38 @@ SELECT gen_random_uuid()::text,'disabled','RESIDENT' FROM generate_series(1,500)
                 Integer.class,
                 last.id()))
         .isOne();
+  }
+
+  @Test
+  void staffPagesUseGlobalRanksAndTotals(@Autowired Directory directory) {
+    var clinic =
+        db.queryForObject("SELECT clinic_id FROM vaccination_drives WHERE id=?", UUID.class, drive);
+    var staff = new Account(UUID.randomUUID(), "", "STAFF", clinic);
+    book(0);
+    db.update(
+        """
+WITH users AS (INSERT INTO accounts(login,password_hash,role)
+SELECT gen_random_uuid()::text,'disabled','RESIDENT' FROM generate_series(1,20000) RETURNING id)
+INSERT INTO appointment_entries(drive_id,resident_id,state) SELECT ?,id,'WAITING' FROM users
+""",
+        drive);
+    var first = directory.summary(staff, drive, Long.MAX_VALUE, 100, "");
+    assertThat(first.total()).isEqualTo(20001);
+    assertThat(first.counts()).containsEntry("WAITING", 20000L).containsEntry("CONFIRMED", 1L);
+    assertThat(first.items()).hasSize(100);
+    assertThat(first.items().getFirst()).containsEntry("position", 20000L);
+    var second = directory.summary(staff, drive, Long.parseLong(first.nextCursor()), 100, "");
+    assertThat(second.items()).hasSize(100).doesNotContainAnyElementsOf(first.items());
+    var row = second.items().getFirst();
+    assertThat(row).containsEntry("position", 19900L);
+    var filtered =
+        directory.summary(
+            staff, drive, Long.MAX_VALUE, 100, row.get("id").toString().toUpperCase());
+    assertThat(filtered.items()).containsExactly(row);
+    assertThat(filtered.counts()).isEqualTo(first.counts());
+    assertThat(filtered.nextCursor()).isNull();
+    var other = new Account(staff.id(), "", "STAFF", UUID.randomUUID());
+    assertThatThrownBy(() -> directory.summary(other, drive, Long.MAX_VALUE, 100, ""))
+        .isInstanceOf(ResponseStatusException.class);
   }
 }

@@ -77,10 +77,12 @@ record Api(Accounts accounts, Directory directory, Allocation allocation) {
   }
 
   @GetMapping("/drives/{id}/summary")
-  Directory.Summary summary(Principal p, @PathVariable UUID id,
-      @RequestParam(defaultValue="9223372036854775807") @Positive long cursor,
-      @RequestParam(defaultValue="100") @Min(1) @Max(500) int size,
-      @RequestParam(defaultValue="") @Pattern(regexp="[a-fA-F0-9-]{0,36}") String ref) {
+  Directory.Summary summary(
+      Principal p,
+      @PathVariable UUID id,
+      @RequestParam(defaultValue = "9223372036854775807") @Positive long cursor,
+      @RequestParam(defaultValue = "100") @Min(1) @Max(500) int size,
+      @RequestParam(defaultValue = "") @Pattern(regexp = "[a-fA-F0-9-]{0,36}") String ref) {
     return directory.summary(me(p), id, cursor, size, ref);
   }
 
