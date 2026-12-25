@@ -95,3 +95,11 @@ Direct competing inserts and an over-capacity offer were tested on PostgreSQL 17
 Clinics, drives and inbox were tested with 150-row fixtures. A clean checkout
 started five paired burst and paced runs with taskset. Results pending.
 Next verify notification requeue and the explicit seven-day replay window.
+
+## Delivery recovery checkpoint
+
+b7c9e97 passed the standard Maven, npm and browser sequence (15 Java and 9
+Playwright cases), plus scripts/check-alerts.sh. Tested eight mocked send
+failures, audited single requeue, role denial, replay retention and delivery.
+Two synthetic worker lookup comparisons are in BENCHMARKS. Next unify the
+API error contract and add OpenAPI and CI coverage.

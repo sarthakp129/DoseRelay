@@ -168,7 +168,7 @@ flowchart LR
 Publisher claims use SKIP LOCKED. Independent event delivery can be reordered.
 No database transaction wraps an SQS call. Publishing updates only the current
 lease. The worker consumes IDs and inserts from authoritative history. Inbox rows
-are ordered by history time. After eight claims an unpublished event needs manual
+are ordered by history time. After eight failed attempts an unpublished event needs manual
 inspection. Inspect its history and delivery status before deliberately requeuing.
 An exhausted publisher is distinct from a consumer DLQ. The database records
 intent through outages, but outages longer than an offer can make a notification
@@ -180,3 +180,12 @@ return the X-Next-Cursor response header as the next cursor query parameter.
 Use the same filters. The final page omits the header. UUIDs break ties on
 clinic name, drive start and history timestamp. An absent or inaccessible
 cursor row gives an empty page. Reset on a filter change.
+
+V8 distinguishes outbox claims from failed attempts. Operators use
+POST /api/v1/ops/outbox/{eventId}/requeue with CSRF after diagnosis. A restricted
+database function locks an exhausted unpublished event, records who requested
+recovery and enables a new delivery cycle. HTTP 204 indicates eligibility
+for retry, 409 indicates no eligible event. Retain old publisher counts during
+upgrade. Stop the old publisher before upgrading to avoid mixing semantics.
+Booking replay is guaranteed for seven days. The worker prunes only expired
+keys using a bounded function. Never blindly retry after that window.

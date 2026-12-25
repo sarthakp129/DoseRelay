@@ -240,3 +240,19 @@ The new WindowAgg had one loop over 20,000 rows. No new index was needed.
 The new query returns 101 rows instead of 20,000. This comparison excludes
 ownership, grouped totals, serialization, network and concurrent traffic.
 The old query time also exceeds the app's configured JDBC socket timeout.
+
+## Idle worker discovery
+
+Run `scripts/sweep-benchmark.sh` with PostgreSQL 17 and Git history through
+9961fe5. The old combined predicate and b7c9e97 UNION query ran once each
+in that order. One drive had 28,000 waiters before cutoff, no due offers,
+and the remainder cancelled. These isolate lookup cost, excluding delivery.
+
+| Total entries | Old query | Separate offer and cutoff lookups |
+|---:|---:|---:|
+| 85,000 | 9.824 ms | 0.054 ms |
+| 200,000 | 8.672 ms | 0.051 ms |
+
+The new lookup can skip waiting entries when no drive is due. Existing
+allocation_count and due_offer indexes suffice for this case. This says
+nothing about mass expiry time or multiple busy drives.

@@ -191,3 +191,28 @@ parent lock first. Its next query can see the previous writer's commit at
 READ COMMITTED. This backstop adds cost to occupied writes. Test it against
 the direct two-writer race. Why does an invariant check alone fail to enforce
 waitlist order?
+
+## Delivery failures and replay retention
+
+A claim means one worker took a lease. A failure means that worker observed
+an exception during the delivery attempt. Only failures consume the retry
+budget. If a crash occurs after the send but before the database update,
+another worker can send again. Inbox uniqueness still matters. After eight
+failures inspect queue access and history before an operator requests replay.
+The requeue record stores the operator, event and prior failures. One click
+cannot requeue an already-recovered event.
+
+A booking key is replayable for seven days. Cleanup deletes at most 1,000
+expired keys each minute. After seven days look up current history before
+retrying. The same request could create a new entry after cancellation and
+key cleanup. Booking history itself is retained.
+
+## Local reliability objectives
+
+For a rolling 28-day experiment aim for at least 99% of booking POSTs without
+a 5xx response and p95 below one second. Keep the 500 ms initial-load goal
+as a separate experiment. The five-minute alert windows require 100 requests
+and one minute of sustained breach. These alerts signal short-term trouble.
+They do not demonstrate a 28-day result. A 1% error budget permits 100 server
+errors per 10,000 attempts. Inspect pool acquisition and lock waiters before
+tuning concurrency. External alert routing is still pending.
