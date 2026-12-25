@@ -1,0 +1,14 @@
+rule_files: [/etc/prometheus/alerts.yml]
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: doserelay
+    metrics_path: /api/v1/ops/prometheus
+    basic_auth:
+      username: operator
+      password_file: /run/secrets/operator_password
+    dns_sd_configs:
+      - names: [api]
+        type: A
+        port: 8090
+        refresh_interval: 10s

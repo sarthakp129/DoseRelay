@@ -1,1 +1,75 @@
 # DoseRelay
+
+**Reliable appointments. Fair access. Fewer wasted slots.**
+
+A cloud-native vaccination appointment and automated waitlist management demo.
+Only synthetic accounts and drives. This is an engineering project with no authority
+to schedule real vaccinations. Never enter medical information or real identities.
+
+## Local demo on Linux
+
+Use a JDK 21 (including javac), Docker Engine with Compose v2, Node 24, npm 11,
+OpenSSL and curl. The Maven wrapper downloads Maven. Tests require Docker access.
+The first run needs access to the image and dependency registries.
+
+From the repository root
+
+```bash
+java -version && javac -version && node -v && npm -v
+docker info >/dev/null && docker compose version
+scripts/setup.sh
+(cd backend && ./mvnw -B clean verify)
+(cd frontend && npm ci && npm run check && npm run build)
+docker compose --profile app up -d --build --scale api=2 --wait
+curl -fsS http://127.0.0.1:3000/api/v1/ops/health/readiness
+```
+
+Open http://127.0.0.1:3000 locally. Compose copies the verified build outputs
+into non-root containers. Rebuild the JAR and web bundle after source changes.
+The default Compose profile starts only PostgreSQL on loopback port 5433.
+
+The setup script creates a private ignored .env file. Use its DEMO_PASSWORD
+for the synthetic accounts below. Keep it local. Existing values are preserved.
+The one-shot migrate service applies Flyway, provisions separate API and worker
+database logins and seeds an empty accounts table. Use a dedicated PostgreSQL cluster.
+The migration container should exit with code 0. Password changes do not
+rotate existing accounts, and restarting does not recreate consumed appointments.
+
+| Account | Try this |
+|---|---|
+| resident1 | Book the one-seat Willow drive |
+| resident2 through resident500 | Join the same drive's queue from another browser profile |
+| staff1 or staff2 | Create a drive in IST, publish it, manage entries and check in after start |
+| operator | Inspect delivery backlog, recovered seats and health |
+
+Cancel the first booking, refresh the second resident's appointments and accept
+or decline the reservation. Check Inbox. Offers default to 300 seconds. Set
+OFFER_SECONDS in .env before startup for a shorter demo. Existing deadlines stay fixed.
+Staff1 belongs to Willow and staff2 to Lakeview. Drive search matches centre,
+district and location. A date filter uses India time.
+
+## Verification and monitoring
+
+```bash
+(cd frontend && npx playwright install chromium)
+scripts/e2e.sh
+docker compose --profile app --profile monitor up -d prometheus grafana
+docker compose --profile app ps
+docker compose --profile app logs --tail 30 worker
+```
+
+Use CHROMIUM_PATH to point the E2E script to an existing Chromium executable.
+It creates an isolated database on 15433, two API processes on 18090 and 18091,
+a worker and Vite on 15173. It removes only its disposable Compose project.
+Grafana runs at http://127.0.0.1:3001 with admin and GRAFANA_PASSWORD from .env.
+Open **DoseRelay operations**. Prometheus targets are on port 9090.
+Allow two scrape intervals for rate charts.
+
+Stop with `docker compose --profile app --profile monitor down`. This keeps the
+database. Only use the additional -v option when intentionally deleting local data.
+
+- [Architecture and HTTP interfaces](ARCHITECTURE.md)
+- [Beginner walkthrough and interview practice](LEARNING.md)
+- [Measured results and reproduction](BENCHMARKS.md)
+- [Cloud preparation and teardown](DEPLOYMENT.md)
+- [Verified scope, limitations and remaining work](PROGRESS.md)

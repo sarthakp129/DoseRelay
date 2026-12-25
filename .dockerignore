@@ -1,0 +1,4 @@
+**
+!backend/target/doserelay-0.1.0-SNAPSHOT.jar
+!frontend/dist/**
+!rds.pem

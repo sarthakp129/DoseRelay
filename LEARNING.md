@@ -1,0 +1,165 @@
+# How DoseRelay works
+
+## Start with one request
+
+Imagine one seat and two residents, A and B. A sees a free seat. So does B.
+Both screens can be correct when they load. Only the database can decide which
+request actually gets the seat. A disabled button helps one browser, but two
+people can still press their own buttons together.
+
+```mermaid
+sequenceDiagram
+ participant R as React
+ participant N as Nginx
+ participant J as Spring API
+ participant P as PostgreSQL
+ R->>N: POST /api/v1/entries with session, CSRF and key
+ N->>J: Forward to a replica
+ J->>P: Claim key and lock drive
+ J->>P: Expire offers and reserve places in FIFO order
+ J->>P: Insert entry, audit, outbox and result
+ P-->>J: Commit
+ J-->>R: 201 with entry ID and original state
+```
+
+React in frontend/src/main.tsx renders state. TypeScript checks shapes during
+development. Vite builds browser files, Tailwind supplies layout utilities and
+Nginx serves them in Compose. A single browser origin avoids cross-site cookies.
+The small client in client.ts sends a CSRF token with writes. It gets the token
+from the server, which also checks a session cookie inaccessible to page scripts.
+Spring Security compares a supplied password against a BCrypt hash. Spring Session
+stores sessions in PostgreSQL so replica B understands a login made through A.
+
+Try reading Security.java, then Api.java, then Allocation.java. Follow the entry
+ID from the HTTP response to the migration in V3. JDBC lets us see the exact SQL.
+HikariCP lends a small number of database connections to many requests. When they
+are all busy, another caller waits. Too many connections can overload PostgreSQL.
+
+## One lock, three outcomes
+
+PostgreSQL holds a row lock until commit or rollback. A second writer to the
+same drive waits. Its next query under READ COMMITTED sees the first commit.
+A Java synchronized block would protect only one process. Different drive rows
+can progress independently. The trade-off is visible in BENCHMARKS.md.
+
+Each API has five database connections. If five bookings wait on one busy
+drive, even looking up a signed-in user can stall. A fair Java semaphore lets
+three bookings at a time enter transactions in each API. Other bookings wait up
+to six seconds outside the pool, then get HTTP 503. A retry should reuse the
+same key. Other requests can still consume the remaining connections.
+This limit can slow unrelated drives too. The database lock still protects
+capacity across all replicas. FIFO begins at database queue admission.
+
+1. A commits CONFIRMED. B now sees zero free seats and commits WAITING.
+2. A cancels. The service changes B to OFFERED before releasing the drive lock.
+   C cannot take that reserved seat. The queue number records admission order.
+3. If B accepts before the database deadline, the reservation becomes CONFIRMED.
+   If B declines or times out, C can receive an offer. The browser countdown is
+   only a guide. In a race, a second writer rechecks the committed state.
+
+PostgreSQL clock_timestamp() samples time when the statement runs. now() stays
+fixed at transaction start. A transaction might spend seconds waiting for a lock.
+Checking a stale time could incorrectly accept a late response.
+
+## What if the response gets lost?
+
+The browser stores a UUID per pending request. The server records that key,
+resident, drive and original result in the same commit. Retrying returns the
+original result even if the entry has since changed. Read current appointments
+for current state. Changing the drive while reusing the key gives HTTP 409.
+A different key still cannot create another active row because a partial unique
+index covers just the active states.
+
+## What if delivery fails?
+
+The audit trigger records an outbox event with the state change. The worker
+claims an event for a limited time. It sends an ID outside the booking transaction.
+Local mode delivers directly to PostgreSQL. In SQS mode a crash after sending
+can cause a second send. The inbox primary key accepts that ID only once. A
+consumer acknowledges after the insert. This is at-least-once delivery with
+deduplication. Inspect failed events after the attempt limit. The SQS dead-letter
+queue handles repeatedly unacknowledged messages, a separate failure path.
+
+## What to observe
+
+- `docker compose --profile app ps` shows running processes and probe state.
+- `docker compose exec db psql -U doserelay` opens the local database. Try
+  `SELECT state,count(*) FROM appointment_entries GROUP BY state;`.
+- The migrate container runs Flyway before the API starts. It exits after
+  provisioning credentials. Think of the owner as the person allowed to build
+  the clinic, while a receptionist can update bookings without redesigning it.
+  Tests check that the worker cannot read session or account rows.
+  Flyway runs versioned migrations. Add a new migration for schema changes.
+  Editing an applied migration breaks its checksum and reproducibility.
+- A failed readiness probe stops a load balancer sending new work to a replica.
+  Liveness is narrower. Restarting every healthy JVM during a database outage
+  can create a reconnect storm. Compose itself does not route based on ongoing
+  health checks. Nginx uses DNS and upstream failures.
+- Prometheus scrapes counters and gauges. Grafana queries them. Sum request
+  counters across replicas. Take a maximum for shared database counts because
+  each replica observes the same rows. A p95 of 800 ms means roughly 95% of
+  observations finished within 800 ms. It says little about the slowest 5%.
+
+An SLI is a measured indicator such as successful eligible requests divided by
+eligible requests. An SLO sets a target and time window. A hypothetical 99.9%
+monthly success goal allows a 0.1% error budget. An SLA is an external promise.
+DoseRelay has no SLA. MTTR averages recovery times over incidents. RTO is the
+desired maximum downtime and RPO the acceptable amount of lost data. A single
+restart time cannot prove any of these targets.
+
+## Delivery and interview practice
+
+The CI workflow rebuilds, tests, validates Terraform, creates a container and
+scans it. A separately approved job can use a short-lived GitHub OIDC identity
+to publish to ECR and request an ECS rollout. Terraform describes the surrounding
+network, database, permissions and queue. See DEPLOYMENT.md before any cloud work.
+
+1. Why can a retry return CONFIRMED while history says CANCELLED?
+2. How would skipping a locked waiter change fairness? Why can the outbox skip one?
+3. Why did the five-connection pool time out during a test? Would ten connections
+   make two writers on the same drive execute simultaneously?
+4. What evidence distinguishes low latency from correct allocation?
+5. How can the application keep accepting bookings while the worker is stopped?
+6. Why can reverting a container image fail to undo a database migration?
+
+## Three-minute portfolio demo
+
+1. Open two browser profiles. Log in as resident1 and resident2. Have both look
+   at Willow before either books. Explain why the visible count is a snapshot.
+2. Book in both profiles. Show the confirmed reference and the waiting position.
+   Cancel the confirmed place and refresh the other profile. Show the deadline,
+   accept, and open the inbox. Explain the difference between an offer and a seat.
+3. Switch to Grafana. Point to actual confirmed, waiting, pending and recovered
+   counts. Explain why the charts lag by one or two scrape intervals.
+4. Show the k6 table and integrity query in BENCHMARKS. Mention the slow hot drive
+   and the earlier pool timeout. Describe what you would measure next. State that
+   AWS deployment is pending.
+
+Evidence-backed resume wording, after you can explain and reproduce the results
+
+- Built a Java and PostgreSQL booking system using drive-level locks, replay keys
+  and a transactional outbox. Local k6 tests allocated 100 seats across 500
+  synthetic callers with 400 waitlisted and zero detected capacity violations.
+- Tested two API replicas behind Nginx. Completed 1,824 local drive searches with
+  no failed checks while stopping and restarting one replica.
+
+These are local test results. Never describe them as production usage.
+
+## When a dashboard needs attention
+
+Prometheus evaluates monitoring/alerts.yml every 15 seconds. A condition must
+remain true for its configured duration to fire. Run scripts/check-alerts.sh
+to simulate an outage and recovery. The live rules are visible on port 9090
+under Alerts. No external notification service is configured.
+
+| Alert | First investigation |
+|---|---|
+| NoDoseRelayScrapes | Check Prometheus targets, operator credentials, readiness and database health |
+| DeliveryBlocked | Inspect exhausted events and the inbox before considering replay |
+| DeliveryBehind | Check worker logs and queue access. A long delay can consume the offer window |
+| WorkerSweepStalled | Check worker logs and database access. No recent successful expiry check can delay redistribution even when the inbox queue is empty |
+| DatabasePoolPressure | Compare database waiters and drive contention before increasing pool size |
+
+The database-backed counters are reported by every API replica. Using max
+avoids counting the same queue twice. A missing scrape can also mean that a
+password changed. Test the service before declaring an outage.

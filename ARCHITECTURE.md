@@ -1,0 +1,171 @@
+# Architecture
+
+## Running locally
+
+```mermaid
+flowchart LR
+ Browser[React browser] --> N[Nginx]
+ N --> A[Spring API replicas]
+ A --> P[(PostgreSQL)]
+ W[Worker] --> P
+ P -. outbox .-> W
+ W --> L[Local inbox adapter]
+ L --> P
+ G[Grafana] --> M[Prometheus]
+ M --> A
+```
+
+One Spring Boot codebase runs HTTP and worker profiles as independent processes.
+This keeps allocation and notification intent in one atomic database transaction.
+A separate booking microservice would introduce distributed coordination. Redis
+would duplicate authoritative inventory. Neither is needed for this workload.
+
+Security and Accounts authenticate synthetic users with BCrypt and JDBC sessions.
+Api dispatches typed requests. Directory holds clinic, drive and reporting queries.
+Allocation owns transactions and critical SQL. Worker handles expiry and delivery.
+Trace attaches a request ID. Telemetry samples aggregate counts for Micrometer.
+No session affinity is required. Worker processes share the database, without HTTP.
+
+## Storage
+
+```mermaid
+erDiagram
+  clinics o|--o{ accounts : assigns
+  clinics ||--o{ vaccination_drives : hosts
+  vaccination_drives ||--o{ appointment_entries : receives
+  accounts ||--o{ appointment_entries : books
+  accounts ||--o{ idempotency_requests : claims
+  appointment_entries ||--o{ idempotency_requests : returns
+  appointment_entries ||--|{ appointment_history : records
+  appointment_history ||--o| outbox_events : emits
+  outbox_events ||--o| notification_inbox : delivers
+  accounts ||--o{ notification_inbox : reads
+```
+
+The exact columns and constraints are in backend/src/main/resources/db/migration.
+V1 creates clinics and an index for district/location equality. Current substring
+search can still scan. V2 adds Spring Session tables. V3 defines allocation and
+notifications. V4 creates restricted API and worker logins on a dedicated cluster.
+Only the one-shot migration process receives the owner password. The PostgreSQL
+driver provisions separate SCRAM credentials. The worker cannot read accounts or
+sessions, and the API cannot mark events published. A fixed-search-path definer
+function locks the drive without granting the worker permission to edit it.
+
+V5 seeds a singleton worker_heartbeat row. The worker updates last_seen with
+database time after an error-free expiration sweep, at most once per ten seconds.
+The API can read that timestamp but cannot write it. Micrometer reports its age
+in seconds, or -1 before the first success. A shared row detects a complete sweep
+outage. It cannot identify a single failed replica or verify queue delivery.
+The audit trigger also runs with definer rights, so neither runtime can edit history. UUID keys identify rows, timestamps use timestamptz, and clinic
+schedule filters use Asia/Kolkata. accounts has one optional clinic, required for
+staff. A drive references one clinic. Calendar queries use (clinic_id,starts_at).
+The partial unique index single_active includes WAITING, OFFERED, CONFIRMED and
+CHECKED_IN. allocation_count supports queue and occupancy scans. Partial indexes
+on offer expiry and pending work avoid scanning most historical rows but increase
+write cost. A unique resident and request key protects retries. Each history ID
+is also the corresponding outbox ID and the inbox deduplication key.
+
+## HTTP routes under /api/v1
+
+| Access | Request | Result |
+|---|---|---|
+| Public | GET /csrf | JSON token for X-CSRF-TOKEN |
+| Demo account | POST /session with form username and password, DELETE /session | 204, session cookie on login |
+| Authenticated | GET /me | ID, login, role and assigned clinic |
+| Resident or staff | GET /clinics?q= and /drives?q=&date=YYYY-MM-DD | Up to 100 matches, staff drives scoped to assignment |
+| Staff | POST /drives with capacity, opens, cutoff, start as offset times | 201 draft ID, 1–10000 places and opens < cutoff ≤ start |
+| Staff | POST /drives/{id}/publish, GET /drives/{id}/summary | 204 on publish, summary lists scoped entries |
+| Resident | POST /entries with UUID Idempotency-Key and JSON driveId | 201 original ID and state |
+| Owner | POST /entries/{id}/cancel, /accept or /decline | Updated state |
+| Resident | GET /me/entries, GET /me/inbox | Entries including past ones, latest 100 messages |
+| Staff | POST /check-ins with JSON entryId | Only confirmed entries from own clinic after start |
+| Operator | GET /ops/summary and /ops/prometheus | Aggregate data and metrics. Scrapes also accept operator Basic auth |
+| Public | GET /ops/health, /ops/health/readiness, /ops/health/liveness | Aggregate health, traffic eligibility and process health |
+
+Use a fresh CSRF token after login. The booking payload is one UUID, so comparing
+drive IDs is sufficient for the current request model. Unauthorized access returns
+401 or 403. Ownership checks can return 404. Invalid transitions and changed keys
+return 409. Closed windows return 422. Transient database failures can return 503.
+Nginx limits session requests by client IP in Compose. The error envelope is not yet
+uniform. See frontend/tests/journey.spec.ts for executable request examples.
+
+## Allocation and fairness
+
+```mermaid
+sequenceDiagram
+ participant A as API or expiry worker
+ participant DB as PostgreSQL
+ A->>DB: Claim key if booking, lock published drive
+ A->>DB: Expire overdue offers and waiters past cutoff
+ A->>DB: Promote earliest eligible waiters into free seats
+ A->>DB: Apply validated resident or staff change
+ opt Cancel or decline
+   A->>DB: Reserve freed seat for next waiter
+ end
+ DB->>DB: Trigger history and outbox on each state change
+ A->>DB: Save booking result if applicable, commit
+```
+
+Every capacity writer locks the parent drive first, then reads the entries in new
+READ COMMITTED statements. The idempotency claim precedes this lock. Its drive UUID
+is intentionally not a foreign key to avoid taking a parent key-share lock before
+the exclusive lock. A missing drive rolls back the claim. All entry changes in
+the service use a single drive per transaction. A direct database writer bypassing
+that protocol could violate aggregate capacity. Verify with tests/load/integrity.sql.
+
+FIFO means the lowest immutable queue_no among eligible WAITING entries.
+It reflects database admission order, not button-click time. Cancellation and
+decline promote before commit. New callers see pending offers as occupied seats.
+PostgreSQL enforces opens_at ≤ current time < cutoff_at. An offer ends at the
+earlier of the configured duration or cutoff. Expired acceptance fails even when
+the worker is down. Sweep or the next successful allocation reconciles stale rows.
+The default worker interval is one second. Rebooking after a terminal state uses a
+new key. Checked-in residents keep their places. Booking retries transient failures
+in fresh transactions up to three attempts with jitter. Other mutations return
+errors to the caller. Refresh before reissuing an ambiguous cancellation.
+
+```mermaid
+stateDiagram-v2
+  [*] --> WAITING : full or earlier waiters
+  [*] --> CONFIRMED : free after promotions
+  WAITING --> OFFERED : FIFO reservation
+  WAITING --> CANCELLED : withdraw
+  WAITING --> EXPIRED : cutoff
+  OFFERED --> CONFIRMED : accept in time
+  OFFERED --> CANCELLED : decline or withdraw
+  OFFERED --> EXPIRED : deadline
+  CONFIRMED --> CANCELLED : cancel
+  CONFIRMED --> CHECKED_IN : assigned staff
+  CHECKED_IN --> [*]
+  CANCELLED --> [*]
+  EXPIRED --> [*]
+```
+
+Example with one seat and three residents. A confirms, B and C wait. When A cancels,
+B receives a reservation in that transaction. D arriving now joins behind C. If B times
+out, C receives the next offer, even if D refreshes first.
+
+## Delivery and recovery
+
+```mermaid
+flowchart LR
+ Event[Committed outbox event] --> Claim[Claim 30 second lease]
+ Claim --> Local[Local adapter]
+ Claim --> SQS[Optional SQS]
+ SQS --> Consumer[Validate event ID]
+ Consumer --> Insert[Insert inbox if absent]
+ Local --> Insert
+ Insert --> Ack[Acknowledge after commit]
+ SQS -->|Repeated failed receives| DLQ[Dead letter queue]
+ Claim -->|Crash or temporary error| Retry[Lease expiry or backoff]
+ Retry --> Claim
+```
+
+Publisher claims use SKIP LOCKED. Independent event delivery can be reordered.
+No database transaction wraps an SQS call. Publishing updates only the current
+lease. The worker consumes IDs and inserts from authoritative history. Inbox rows
+are ordered by history time. After eight claims an unpublished event needs manual
+inspection. Inspect its history and delivery status before deliberately requeuing.
+An exhausted publisher is distinct from a consumer DLQ. The database records
+intent through outages, but outages longer than an offer can make a notification
+arrive too late. Current appointment state always takes precedence.

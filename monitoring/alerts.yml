@@ -1,0 +1,34 @@
+groups:
+  - name: doserelay
+    interval: 15s
+    rules:
+      - alert: NoDoseRelayScrapes
+        expr: (max(up{job="doserelay"}) == 0) or (count(absent(up{job="doserelay"})) > 0)
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: Check API availability, database connectivity and scraper credentials
+      - alert: DeliveryBlocked
+        expr: max(doserelay_failed{job="doserelay"}) > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: Inspect exhausted outbox events and their delivery status
+      - alert: DeliveryBehind
+        expr: max(doserelay_oldest_seconds{job="doserelay"}) > 60
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: Check worker logs before residents miss offers
+      - alert: DatabasePoolPressure
+        expr: max(hikaricp_connections_pending{job="doserelay"}) > 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Check drive lock waits and connection acquisition times
+      - alert: WorkerSweepStalled
+        expr: (max(doserelay_worker_age_seconds{job="doserelay"}) > 45) or (max(doserelay_worker_age_seconds{job="doserelay"}) < 0)
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: Check worker availability and offer expiration logs
