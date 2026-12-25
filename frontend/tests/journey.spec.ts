@@ -104,6 +104,9 @@ test("operator sees real metrics without resident access", async ({
   request,
 }) => {
   await login(request, "operator");
+  const spec = await request.get(api.replace("/api/v1", "/v3/api-docs"));
+  expect(spec.status()).toBe(200);
+  expect((await spec.json()).paths["/api/v1/entries"].post).toBeTruthy();
   expect((await request.get(api + "/ops/summary")).status()).toBe(200);
   expect((await request.get(api + "/ops/prometheus")).status()).toBe(200);
   await expect
@@ -305,7 +308,10 @@ test("direct API security and cross-replica login limits", async ({
       form: { username: "resident487", password: "wrong", _csrf: token },
     });
     expect(r.status()).toBe(i <= 10 ? 401 : 429);
-    if (i === 11) expect(r.headers()["retry-after"]).toBe("60");
+    if (i === 11) {
+      expect(r.headers()["retry-after"]).toBe("60");
+      expect((await r.json()).status).toBe(429);
+    }
   }
 });
 
@@ -314,5 +320,39 @@ test("only operators may request outbox recovery", async ({ request }) => {
   const resident = await login(request, "resident10");
   expect((await request.post(url, { headers: resident })).status()).toBe(403);
   const operator = await login(request, "operator");
-  expect((await request.post(url, { headers: operator })).status()).toBe(409);
+  const conflict = await request.post(url, { headers: operator });
+  expect(conflict.status()).toBe(409);
+  expect((await conflict.json()).status).toBe(409);
+});
+
+test("API errors carry status and the request correlation ID", async ({
+  request,
+}) => {
+  const check = async (
+    r: import("@playwright/test").APIResponse,
+    status: number,
+  ) => {
+    expect(r.status()).toBe(status);
+    expect(r.headers()["content-type"]).toContain("application/problem+json");
+    expect(await r.json()).toMatchObject({
+      status,
+      requestId: r.headers()["x-request-id"],
+    });
+  };
+  await check(await request.get(api + "/me"), 401);
+  const headers = await login(request, "staff1");
+  await check(await request.get(api + "/drives?size=0"), 400);
+  await check(await request.get(api + "/me/inbox"), 403);
+  await check(
+    await request.get(api + "/drives/" + crypto.randomUUID() + "/summary"),
+    404,
+  );
+  const t = new Date().toISOString();
+  await check(
+    await request.post(api + "/drives", {
+      headers,
+      data: { capacity: 1, opens: t, cutoff: t, start: t },
+    }),
+    422,
+  );
 });

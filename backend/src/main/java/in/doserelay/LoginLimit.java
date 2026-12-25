@@ -42,10 +42,8 @@ WHERE login_limits.attempts<? OR login_limits.started_at<=statement_timestamp()-
           || !admit(
               "login:" + username.trim().substring(0, Math.min(username.trim().length(), 64)),
               10)) {
-        response.setStatus(429);
         response.setHeader("Retry-After", "60");
-        response.setContentType("application/problem+json");
-        response.getWriter().write("{\"status\":429,\"title\":\"Too many login attempts\"}");
+        Errors.write(response, 429);
         return;
       }
     }

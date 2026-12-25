@@ -1,0 +1,23 @@
+name: Reproduce benchmark v1
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  burst:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 9961fe582adb5fee65a628145de382a105bd5111 # benchmark-v1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: cd backend && ./mvnw -B clean verify
+      - run: cd frontend && npm ci && npm run check && npm run build
+      - name: Require all 500 outcomes and matching inbox recipients
+        run: scripts/race.sh 500

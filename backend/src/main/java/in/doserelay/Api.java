@@ -120,22 +120,3 @@ record Api(Accounts accounts, Directory directory, Allocation allocation) {
     return directory.metrics();
   }
 }
-
-@RestControllerAdvice
-class Errors {
-  @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
-  @ResponseStatus(CONFLICT)
-  Map<String, String> duplicate() {
-    return Map.of("code", "DUPLICATE");
-  }
-
-  @ExceptionHandler({
-    org.springframework.dao.TransientDataAccessException.class,
-    org.springframework.transaction.CannotCreateTransactionException.class,
-    org.springframework.jdbc.CannotGetJdbcConnectionException.class
-  })
-  @ResponseStatus(SERVICE_UNAVAILABLE)
-  Map<String, String> unavailable() {
-    return Map.of("code", "RETRY_LATER");
-  }
-}
