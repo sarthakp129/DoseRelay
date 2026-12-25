@@ -87,3 +87,11 @@ failed because the harness regenerated passwords after seeding. The fixed run
 verified operator Basic auth, the eleventh cross-replica login returning 429,
 CSP and check-in. No AWS calls. Next add serialized deferred capacity checks
 and bounded list cursors.
+
+## Capacity and paging checkpoint
+
+9961fe5 passed the same Maven, npm and browser checks (14 Java, 8 Playwright).
+Direct competing inserts and an over-capacity offer were tested on PostgreSQL 17.
+Clinics, drives and inbox were tested with 150-row fixtures. A clean checkout
+started five paired burst and paced runs with taskset. Results pending.
+Next verify notification requeue and the explicit seven-day replay window.

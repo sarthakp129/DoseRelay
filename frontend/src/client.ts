@@ -53,6 +53,7 @@ export async function api<T>(
   method = "GET",
   data?: unknown,
   key?: string,
+  options?: { onCursor?: (cursor: string | null) => void; timeout?: number },
 ): Promise<T> {
   const headers = new Headers();
   if (method !== "GET")
@@ -64,10 +65,11 @@ export async function api<T>(
     method,
     headers,
     cache: "no-store",
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(options?.timeout ?? 15000),
     body: data instanceof URLSearchParams ? data : JSON.stringify(data),
   });
   if (!res.ok) throw new ApiError(res.status);
+  options?.onCursor?.(res.headers.get("X-Next-Cursor"));
   return res.status === 204 ? (undefined as T) : res.json();
 }
 

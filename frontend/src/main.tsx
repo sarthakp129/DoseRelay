@@ -45,6 +45,10 @@ function App() {
   const [error, setError] = useState("");
   const [drives, setDrives] = useState<Drive[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [drivePages, setDrivePages] = useState<string[]>([]);
+  const [mailPages, setMailPages] = useState<string[]>([]);
+  const [moreDrives, setMoreDrives] = useState<string | null>(null);
+  const [moreMail, setMoreMail] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [metrics, setMetrics] = useState<Record<string, number>>({});
   const [selected, select] = useState("");
@@ -79,14 +83,36 @@ function App() {
     }
   }
 
-  async function load(u = user, q = query, id = selected) {
+  async function load(
+    u = user,
+    q = query,
+    id = selected,
+    dp = drivePages,
+    mp = mailPages,
+  ) {
     if (!u) return;
     if (u.role === "OPERATOR") setMetrics(await api("/ops/summary"));
     else {
-      setDrives(await api("/drives?" + q));
+      const params = new URLSearchParams(q);
+      if (dp.length) params.set("cursor", dp[dp.length - 1]);
+      setDrives(
+        await api("/drives?" + params, "GET", undefined, undefined, {
+          onCursor: setMoreDrives,
+        }),
+      );
+      setDrivePages(dp);
       if (u.role === "RESIDENT") {
         setEntries(await api("/me/entries"));
-        setMessages(await api("/me/inbox"));
+        setMessages(
+          await api(
+            "/me/inbox" + (mp.length ? "?cursor=" + mp.at(-1) : ""),
+            "GET",
+            undefined,
+            undefined,
+            { onCursor: setMoreMail },
+          ),
+        );
+        setMailPages(mp);
       } else if (id) setRefresh((n) => n + 1);
     }
   }
@@ -108,7 +134,7 @@ function App() {
     select("");
     setQuery("");
 
-    await load(u, "", "");
+    await load(u, "", "", [], []);
   }
   useEffect(() => {
     void run(async () => {
@@ -125,7 +151,38 @@ function App() {
       if (!document.hidden) void run(() => load(), true);
     }, 10000);
     return () => clearInterval(timer);
-  }, [user, query, selected]);
+  }, [user, query, selected, drivePages, mailPages]);
+
+  function pages(mail: boolean) {
+    const stack = mail ? mailPages : drivePages;
+    const next = mail ? moreMail : moreDrives;
+    if (!next && !stack.length) return null;
+    const go = (newStack: string[]) =>
+      run(async () => {
+        if (mail) await load(user, query, selected, drivePages, newStack);
+        else {
+          await load(user, query, "", newStack);
+          select("");
+        }
+      });
+    return (
+      <nav className="row" aria-label={mail ? "Inbox pages" : "Drive pages"}>
+        <button
+          disabled={busy || !stack.length}
+          onClick={() => go(stack.slice(0, -1))}
+        >
+          Previous page
+        </button>
+        <span aria-live="polite">Page {stack.length + 1}</span>
+        <button
+          disabled={busy || !next}
+          onClick={() => next && go([...stack, next])}
+        >
+          Next page
+        </button>
+      </nav>
+    );
+  }
 
   function book(d: Drive) {
     if (
@@ -352,7 +409,9 @@ function App() {
                       start: ist("start"),
                     });
                     setTab("My drives");
-                    await load();
+                    setQuery("");
+                    select("");
+                    await load(user, "", "", []);
                   });
                 }}
               >
@@ -393,8 +452,11 @@ function App() {
                         q: String(f.get("q")),
                         date: String(f.get("date")),
                       }).toString();
-                      setQuery(q);
-                      void run(() => load(user, q));
+                      void run(async () => {
+                        await load(user, q, "", []);
+                        setQuery(q);
+                        select("");
+                      });
                     }}
                   >
                     <input
@@ -495,6 +557,8 @@ function App() {
                 </div>
               </>
             )}
+            {(tab === "Find a drive" || tab === "My drives") && pages(false)}
+            {tab === "Inbox" && pages(true)}
             {staff && tab === "My drives" && selected && (
               <StaffSummary
                 key={selected}

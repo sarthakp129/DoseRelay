@@ -72,12 +72,12 @@ is also the corresponding outbox ID and the inbox deduplication key.
 | Public | GET /csrf | JSON token for X-CSRF-TOKEN |
 | Demo account | POST /session with form username and password, DELETE /session | 204, session cookie on login |
 | Authenticated | GET /me | ID, login, role and assigned clinic |
-| Resident or staff | GET /clinics?q= and /drives?q=&date=YYYY-MM-DD | Up to 100 matches, staff drives scoped to assignment |
+| Resident or staff | GET /clinics?q= and /drives?q=&date=YYYY-MM-DD | Paged matches, staff drives scoped to assignment |
 | Staff | POST /drives with capacity, opens, cutoff, start as offset times | 201 draft ID, 1–10000 places and opens < cutoff ≤ start |
 | Staff | POST /drives/{id}/publish, GET /drives/{id}/summary | 204 on publish, summary lists scoped entries |
 | Resident | POST /entries with UUID Idempotency-Key and JSON driveId | 201 original ID and state |
 | Owner | POST /entries/{id}/cancel, /accept or /decline | Updated state |
-| Resident | GET /me/entries, GET /me/inbox | Entries including past ones, latest 100 messages |
+| Resident | GET /me/entries, GET /me/inbox | Entries including past ones, paged inbox messages |
 | Staff | POST /check-ins with JSON entryId | Only confirmed entries from own clinic after start |
 | Operator | GET /ops/summary and /ops/prometheus | Aggregate data and metrics. Scrapes also accept operator Basic auth |
 | Public | GET /ops/health, /ops/health/readiness, /ops/health/liveness | Aggregate health, traffic eligibility and process health |
@@ -112,8 +112,10 @@ Every capacity writer locks the parent drive first, then reads the entries in ne
 READ COMMITTED statements. The idempotency claim precedes this lock. Its drive UUID
 is intentionally not a foreign key to avoid taking a parent key-share lock before
 the exclusive lock. A missing drive rolls back the claim. All entry changes in
-the service use a single drive per transaction. A direct database writer bypassing
-that protocol could violate aggregate capacity. Verify with tests/load/integrity.sql.
+the service use a single drive per transaction. V7 also checks occupied seats at commit for direct inserts, state changes
+and capacity reductions. The trigger takes a parent NO KEY UPDATE lock then
+counts in a fresh READ COMMITTED statement. It rejects other isolation levels
+for these writes. FIFO still requires the service protocol. Verify with tests/load/integrity.sql.
 
 FIFO means the lowest immutable queue_no among eligible WAITING entries.
 It reflects database admission order, not button-click time. Cancellation and
@@ -171,3 +173,10 @@ inspection. Inspect its history and delivery status before deliberately requeuin
 An exhausted publisher is distinct from a consumer DLQ. The database records
 intent through outages, but outages longer than an offer can make a notification
 arrive too late. Current appointment state always takes precedence.
+
+
+Clinics, drives and inbox retain JSON arrays. Pass size from 1 to 100 and
+return the X-Next-Cursor response header as the next cursor query parameter.
+Use the same filters. The final page omits the header. UUIDs break ties on
+clinic name, drive start and history timestamp. An absent or inaccessible
+cursor row gives an empty page. Reset on a filter change.

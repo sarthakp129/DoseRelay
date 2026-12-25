@@ -16,16 +16,18 @@ class Directory {
     this.db = db;
   }
 
-  List<Map<String, Object>> clinics(String q) {
+  List<Map<String, Object>> clinics(String q, UUID cursor, int size) {
     return db.queryForList(
         """
         SELECT id,name,district,location FROM clinics
-        WHERE concat_ws(' ',name,district,location) ILIKE '%'||?||'%' ORDER BY name LIMIT 100
+        WHERE concat_ws(' ',name,district,location) ILIKE '%'||?||'%'
+        AND (?::uuid IS NULL OR (name,id)>(SELECT name,id FROM clinics WHERE id=?))
+        ORDER BY name,id LIMIT ?
         """,
-        q);
+        q, cursor, cursor, size + 1);
   }
 
-  List<Map<String, Object>> drives(Account user, String q, LocalDate day) {
+  List<Map<String, Object>> drives(Account user, String q, LocalDate day, UUID cursor, int size) {
     return db.queryForList(
         """
 SELECT d.*, c.name,c.location,c.district, d.capacity-count(e.id) remaining,
@@ -35,9 +37,22 @@ LEFT JOIN appointment_entries e ON e.drive_id=d.id AND e.state IN ('CHECKED_IN',
 WHERE ((?='STAFF' AND d.clinic_id=?) OR (?='RESIDENT' AND d.published_at IS NOT NULL AND starts_at>now()))
 AND concat_ws(' ',name,district,location) ILIKE '%'||?||'%'
 AND (?::date IS NULL OR (starts_at AT TIME ZONE 'Asia/Kolkata')::date=?)
-GROUP BY d.id,c.id ORDER BY d.starts_at DESC LIMIT 100
+AND (?::uuid IS NULL OR (d.starts_at,d.id)<(SELECT starts_at,id FROM vaccination_drives
+ WHERE id=? AND ((?='STAFF' AND clinic_id=?) OR (?='RESIDENT' AND published_at IS NOT NULL AND starts_at>now()))))
+GROUP BY d.id,c.id ORDER BY d.starts_at DESC,d.id DESC LIMIT ?
 """,
-        user.role(), user.clinic(), user.role(), q, day, day);
+        user.role(),
+        user.clinic(),
+        user.role(),
+        q,
+        day,
+        day,
+        cursor,
+        cursor,
+        user.role(),
+        user.clinic(),
+        user.role(),
+        size + 1);
   }
 
   UUID create(Account user, Api.Draft draft) {
@@ -133,15 +148,21 @@ WHERE e.resident_id=? ORDER BY e.queue_no DESC
         user.id());
   }
 
-  List<Map<String, Object>> inbox(Account user) {
+  List<Map<String, Object>> inbox(Account user, UUID cursor, int size) {
     return db.queryForList(
         """
-        SELECT h.id,h.entry_id,h.to_state,h.changed_at,c.name FROM notification_inbox n
-        JOIN appointment_history h ON h.id=n.event_id JOIN appointment_entries e ON e.id=h.entry_id
-        JOIN vaccination_drives d ON d.id=e.drive_id JOIN clinics c ON c.id=d.clinic_id
-        WHERE n.resident_id=? ORDER BY h.changed_at DESC LIMIT 100
-        """,
-        user.id());
+SELECT h.id,h.entry_id,h.to_state,h.changed_at,c.name FROM notification_inbox n
+JOIN appointment_history h ON h.id=n.event_id JOIN appointment_entries e ON e.id=h.entry_id
+JOIN vaccination_drives d ON d.id=e.drive_id JOIN clinics c ON c.id=d.clinic_id
+WHERE n.resident_id=? AND (?::uuid IS NULL OR (h.changed_at,n.event_id)<
+  (SELECT h2.changed_at,n2.event_id FROM notification_inbox n2 JOIN appointment_history h2 ON h2.id=n2.event_id WHERE n2.event_id=? AND n2.resident_id=?))
+ORDER BY h.changed_at DESC,n.event_id DESC LIMIT ?
+""",
+        user.id(),
+        cursor,
+        cursor,
+        user.id(),
+        size + 1);
   }
 
   Map<String, Object> metrics() {

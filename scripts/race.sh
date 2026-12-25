@@ -24,9 +24,14 @@ cleanup() {
 trap cleanup EXIT
 docker compose up --build --scale api=2 -d --wait
 run_race() {
-  docker run --rm -i --network "${COMPOSE_PROJECT_NAME}_default" \
+  local opts=() args=()
+  if [[ -n ${PIN_DIR:-} ]]; then
+    opts=(-v "$PIN_DIR:/pin:ro" --entrypoint /pin/ld-linux-x86-64.so.2)
+    args=(--library-path /pin /pin/taskset -c 4 k6)
+  fi
+  docker run --rm -i "${opts[@]}" --network "${COMPOSE_PROJECT_NAME}_default" \
     -e USERS -e PREP_SECONDS -e DEMO_PASSWORD -e WRITE_FAILOVER -e WRITE_STEPS -e NO_PROXY=api,web \
-    grafana/k6:1.5.0 run -q - <tests/load/race.js
+    grafana/k6:1.5.0 "${args[@]}" run -q - <tests/load/race.js
 }
 sql() { docker compose exec -T db psql -U doserelay -v ON_ERROR_STOP=1 -Atc "$1"; }
 result=0
