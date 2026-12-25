@@ -142,7 +142,7 @@ test("resident books, reloads history and cancels from mobile", async ({
   await click("Book appointment");
   await expect(page.getByText("CONFIRMED", { exact: true })).toBeVisible();
   await page.reload();
-  await click("Appointments");
+  await page.getByRole("tab", { name: "Appointments" }).click();
   await click("Cancel");
   await expect(page.getByText("CANCELLED", { exact: true })).toBeVisible();
   expect(
@@ -215,7 +215,7 @@ test("staff creates, publishes and checks in a resident using the portal", async
   await page.getByLabel("Demo account").fill("staff1");
   await page.getByLabel("Password").fill(process.env.STAFF_PASSWORD!);
   await click("Sign in");
-  await click("Create drive");
+  await page.getByRole("tab", { name: "Create drive" }).click();
   const ist = (h: number) =>
     new Date(Date.now() + (h + 5.5) * 3600000).toISOString().slice(0, 16);
   await page.getByLabel("Capacity").fill("42");
@@ -270,7 +270,12 @@ test("staff creates, publishes and checks in a resident using the portal", async
   await expect(page.getByText(entry)).toBeVisible();
   await click("Previous");
   await expect(page.getByText(entry)).toHaveCount(0);
-  await page.getByLabel("Search reference").fill(entry);
+  await page
+    .getByLabel("Search reference")
+    .fill("DR-" + entry.slice(0, 8).toUpperCase());
+  await expect(
+    page.getByText("DR-" + entry.slice(0, 8).toUpperCase(), { exact: true }),
+  ).toBeVisible();
   await click("Check-in");
   await expect(
     page.locator("article").filter({ hasText: entry }),
