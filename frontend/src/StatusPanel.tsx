@@ -41,7 +41,7 @@ export function StatusPanel() {
         : CircleAlert;
   return (
     <>
-      <section aria-live="polite" aria-live="polite" className={status}>
+      <section aria-live="polite" className={status}>
         <Icon size={32} />
         <div>
           <h2>
