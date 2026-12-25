@@ -182,3 +182,12 @@ counter before bcrypt. Test the boundary with alternating replicas. A fixed
 window permits a burst at reset. A shared NAT can group different users.
 Role checks remain necessary even when the three account groups use distinct
 passwords. Request IDs correlate log lines, and never authorize requests.
+
+## Two writers and one free seat
+
+A deferred trigger sees the final transaction state. Two independent checks
+could both count one seat unless writers serialize. The trigger takes the
+parent lock first. Its next query can see the previous writer's commit at
+READ COMMITTED. This backstop adds cost to occupied writes. Test it against
+the direct two-writer race. Why does an invariant check alone fail to enforce
+waitlist order?
