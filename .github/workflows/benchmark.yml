@@ -20,4 +20,15 @@ jobs:
       - run: cd backend && ./mvnw -B clean verify
       - run: cd frontend && npm ci && npm run check && npm run build
       - name: Require all 500 outcomes and matching inbox recipients
-        run: scripts/race.sh 500
+        shell: bash
+        run: scripts/race.sh 500 | tee "$RUNNER_TEMP/burst.log"
+      - name: Test the experimental 500 ms booking p95 goal
+        run: |
+          node <<'JS'
+          const log = require("node:fs").readFileSync(process.env.RUNNER_TEMP + "/burst.log", "utf8");
+          const match = log.match(/^\s*allocation_ms\.+:.*?p\(95\)=([\d.]+)(µs|ms|s)\s/m);
+          if (!match) throw Error("Missing k6 booking p95");
+          const ms = Number(match[1]) * {"µs": 0.001, ms: 1, s: 1000}[match[2]];
+          console.log("Booking p95 (ms)", ms);
+          if (!(ms < 500)) process.exitCode = 1;
+          JS

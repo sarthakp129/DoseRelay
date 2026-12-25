@@ -1,12 +1,16 @@
 # DoseRelay
 
-**Reliable appointments. Fair access. Fewer wasted slots.**
+**What happens when two people try to book the last seat?**
 
 DoseRelay allocates limited vaccination appointments across multiple API replicas.
 A cancellation reserves the seat for the next eligible waiter, with a five-minute
 acceptance window. Try the race locally, inspect the SQL and see how notifications recover.
 
-**Locally verified. AWS Terraform validated. No live AWS deployment.**
+In [ten local runs with 500 residents](BENCHMARKS.md), all drives stayed within
+100 seats. All five paced runs and four of five simultaneous bursts completed
+every booking. Burst p95 was 3.11 seconds at the median, above the 500 ms goal.
+
+**Local demo. Terraform validated. No live AWS deployment.**
 [Evidence](BENCHMARKS.md) · [System design](ARCHITECTURE.md) · [Deployment limits](DEPLOYMENT.md)
 
 Only synthetic accounts and drives. This is an engineering project with no authority

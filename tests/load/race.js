@@ -26,23 +26,37 @@ export const options = {
   summaryTrendStats:['avg','med','p(95)','p(99)','max'],
   thresholds:{ checks:['rate==1'], confirmed:['count=='+(n===100?1:100)],waiting:['count=='+(n===100?99:400)],http_req_failed:['rate==0'] }
 }
+// Stop this iteration on a missing prerequisite. Do not send an invalid booking
+// or print tokens, cookies or response bodies in the diagnostic.
+function prerequisite(stage, response, status, field) {
+  const stop = () => fail(stage+' failed HTTP '+response.status+' request '+(response.headers['X-Request-Id'] || 'no-id'))
+  if (response.status !== status) stop()
+  if (!field) return
+  let value
+  try {
+    value = response.json(field)
+  } catch {
+    stop()
+  }
+  if (!value) stop()
+  return value
+}
 export function setup() {
-  const drives=http.get(base+'/csrf')
-  if (drives.status!==200) fail('API unavailable')
+  prerequisite('Startup', http.get(base+'/csrf'), 200, 'token')
   return Date.now()+Number(__ENV.PREP_SECONDS)*1000
 }
 export default function (start) {
   sleep((__VU-1)*0.13)
-  const csrf=()=>http.get(base+'/csrf').json('token')
-  const login=http.post(base+'/session',{username:'resident'+__VU,password:__ENV.DEMO_PASSWORD,_csrf:csrf()})
-  if(login.status!==204) fail('Session failed')
-  const id=http.get(base+'/drives?q='+(n===100?'Willow':'Lakeview')).json('0.id')
+  const csrf=stage=>prerequisite(stage, http.get(base+'/csrf'), 200, 'token')
+  const login=http.post(base+'/session',{username:'resident'+__VU,password:__ENV.DEMO_PASSWORD,_csrf:csrf('Login CSRF')})
+  prerequisite('Login', login, 204)
+  const id=prerequisite('Drive search', http.get(base+'/drives?q='+(n===100?'Willow':'Lakeview')), 200, '0.id')
   const bytes=new Uint8Array(crypto.randomBytes(16))
   const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
   const key=hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.*)$/,'$1-$2-$3-$4-$5')
-  const params={timeout:'15s',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf(),'Idempotency-Key':key}}
+  const params={timeout:'15s',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf('Booking CSRF'),'Idempotency-Key':key}}
   if(Date.now()>start) fail('Missed barrier')
-  // Log in once via the internal API. Only the timed writes use the reverse proxy.
+  // Log in once via the internal API. Only failover writes use the reverse proxy.
   const endpoint = failover ? 'http://web:8080/api/v1/entries' : base+'/entries'
   if (failover) params.cookies={SESSION:http.cookieJar().cookiesForURL(base+'/entries').SESSION[0]}
   const step = stepped ? steps[__VU <= 100 ? 0 : __VU <= 250 ? 1 : 2] : null
