@@ -255,7 +255,7 @@ function App() {
               </article>
             )}
             <PortalTabs tabs={tabs} active={tab} select={setTab} />
-            <section
+            <div
               id="portal-panel"
               role="tabpanel"
               aria-labelledby={"tab-" + tabs.indexOf(tab)}
@@ -441,7 +441,7 @@ function App() {
                     </article>
                   ))
                 ))}
-            </section>
+            </div>
           </>
         )}
         <aside>

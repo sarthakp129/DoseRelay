@@ -12,6 +12,25 @@ acceptance window. Try the race locally, inspect the SQL and see how notificatio
 Only synthetic accounts and drives. This is an engineering project with no authority
 to schedule real vaccinations. Never enter medical information or real identities.
 
+[![Verify](https://github.com/sarthakp129/DoseRelay/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/sarthakp129/DoseRelay/actions/workflows/verify.yml)
+[MIT license](LICENSE)
+
+## See the waitlist recover one seat
+
+Resident 1 books Willow's last seat. Resident 2 joins the waitlist. A cancellation
+reserves that seat for Resident 2, who accepts before the timer runs out.
+
+![Recorded browser sequence showing booking, waiting, cancellation, an offer and acceptance](docs/demo/waitlist.gif)
+
+[Drive search](docs/demo/drives.png) · [Timed offer](docs/demo/offer.png)
+
+The sequence uses two synthetic sessions and a disposable local database.
+The Java service locks each drive in PostgreSQL, commits the booking with an
+audit event and lets a separate worker deliver notifications. Start with
+[the transaction walkthrough](LEARNING.md) or run the demo below.
+Development used AI assistance. The tests and reproducible experiments are
+the evidence for the claims here.
+
 ## Local demo on Linux
 
 Use a JDK 21 (including javac), Docker Engine with Compose v2, Node 24, npm 11,
