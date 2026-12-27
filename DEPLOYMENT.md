@@ -66,7 +66,7 @@ AWS Budgets notifications and a teardown timer before starting. No free tier ass
    three distinct Secrets Manager ARNs for resident, staff and operator synthetic
    passwords (16–64 printable ASCII characters excluding spaces). Use demo_password_secret_arn,
    staff_password_secret_arn and operator_password_secret_arn.
-   Keep secrets out of Terraform variables. Review service availability, quotas
+   Provide session_secret_arn for a separate random signing secret of at least 32 characters. Keep secret values out of Terraform variables. Review service availability, quotas
    and the provider plan. Only with separate permission bootstrap the ECR
    repository before the first immutable image. The stack expects an existing
    image digest. A reviewed repository-only bootstrap can use a separate state
@@ -79,7 +79,7 @@ AWS Budgets notifications and a teardown timer before starting. No free tier ass
    These account-level prerequisites are external to this demo Terraform.
 5. Verify the hosted build can download the official RDS CA bundle. This computer
    received HTTP 403 from truststore.pki.rds.amazonaws.com. Do not disable TLS
-   verification. The local bundled image was tested without an RDS connection.
+   verification. The Node AWS target bundles the frontend and RDS CA. This path needs a live lab.
 6. After explicit approval, use the publish-only workflow operation for the first
    approved image. Provide its digest to Terraform, review the complete plan and
    obtain separate permission before provisioning. Leave enable_services false
@@ -117,7 +117,7 @@ circuit breaker also requests rollback. Test this under supervision before
 relying on it. A cancelled runner or failed rollback needs manual inspection.
 Save previous task definitions and digests. Prefer additive database changes,
 deploy compatible readers first, backfill, and remove old columns only after the
-rollback window closes. Rolling back a JAR does not reverse Flyway.
+rollback window closes. Rolling back an image does not reverse SQL migrations.
 
 ## Teardown checklist
 

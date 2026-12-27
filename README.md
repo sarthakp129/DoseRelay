@@ -2,11 +2,12 @@
 
 **What happens when two people try to book the last seat?**
 
-DoseRelay allocates limited vaccination appointments across multiple API replicas.
+A React and TypeScript portal talks to two Express 5 replicas running on Node.js 24.
+PostgreSQL 17 decides who gets a seat. A separate Node worker delivers inbox updates.
 A cancellation reserves the seat for the next eligible waiter, with a five-minute
 acceptance window. Try the race locally, inspect the SQL and see how notifications recover.
 
-In [ten local runs with 500 residents](BENCHMARKS.md), all drives stayed within
+In [ten Java baseline runs with 500 residents](BENCHMARKS.md), all drives stayed within
 100 seats. All five paced runs and four of five simultaneous bursts completed
 every booking. Burst p95 was 3.11 seconds at the median, above the 500 ms goal.
 
@@ -29,7 +30,7 @@ reserves that seat for Resident 2, who accepts before the timer runs out.
 [Drive search](docs/demo/drives.png) · [Timed offer](docs/demo/offer.png)
 
 The sequence uses two synthetic sessions and a disposable local database.
-The Java service locks each drive in PostgreSQL, commits the booking with an
+The TypeScript service locks each drive in PostgreSQL, commits the booking with an
 audit event and lets a separate worker deliver notifications. Start with
 [the transaction walkthrough](LEARNING.md) or run the demo below.
 Development used AI assistance. The tests and reproducible experiments are
@@ -37,29 +38,32 @@ the evidence for the claims here.
 
 ## Local demo on Linux
 
-Use a JDK 21 (including javac), Docker Engine with Compose v2, Node 24, npm 11,
-OpenSSL and curl. The Maven wrapper downloads Maven. Tests require Docker access.
+Use Docker Engine with Compose v2, Node 24, npm 11, OpenSSL and curl.
+The demo runs without Java. See [migration and rollback](MIGRATION.md) for
+the original Spring reference and the side-by-side tests.
 The first run needs access to the image and dependency registries.
 
 From the repository root
 
 ```bash
-java -version && javac -version && node -v && npm -v
+node -v && npm -v
 docker info >/dev/null && docker compose version
 scripts/setup.sh
-(cd backend && ./mvnw -B clean verify)
 (cd frontend && npm ci && npm run check && npm run build)
 docker compose --profile app up -d --build --scale api=2 --wait
 curl -fsS http://127.0.0.1:3000/api/v1/ops/health/readiness
 ```
 
-Open http://127.0.0.1:3000 locally. Compose copies the verified build outputs
-into non-root containers. Rebuild the JAR and web bundle after source changes.
+Open http://127.0.0.1:3000 locally. Compose builds the Express image and copies the local frontend build
+into Nginx. Rebuild after source changes.
 The default Compose profile starts only PostgreSQL on loopback port 5433.
+
+Sign in as **resident1** with the value of DEMO_PASSWORD in your local .env.
+Open a private window for **resident2**. Never share the file.
 
 The setup script creates a private ignored .env file. Use DEMO_PASSWORD for residents,
 STAFF_PASSWORD for staff and OPERATOR_PASSWORD for the operator and Prometheus. Keep it local. Existing values are preserved.
-The one-shot migrate service applies Flyway, provisions separate API and worker
+The one-shot migrate service applies the versioned SQL, provisions separate API and worker
 database logins and seeds an empty accounts table. Use a dedicated PostgreSQL cluster.
 The migration container should exit with code 0. Password changes do not
 rotate existing accounts, and restarting does not recreate consumed appointments.
@@ -81,7 +85,9 @@ district and location. A date filter uses India time.
 
 ```bash
 (cd frontend && npx playwright install chromium)
-scripts/e2e.sh
+(cd server && npm ci --ignore-scripts && npm run build && npm run check)
+scripts/node-test.sh
+scripts/node-e2e.sh
 docker compose --profile app --profile monitor up -d prometheus grafana
 docker compose --profile app ps
 docker compose --profile app logs --tail 30 worker
@@ -107,12 +113,12 @@ database. Only use the additional -v option when intentionally deleting local da
 
 Setup generates distinct credentials for role groups. Residents still share a
 demo password and both staff share another. Keep the demo private. BCrypt,
-CSRF, JDBC sessions, role and clinic checks, separate database users, CSP and
-nosniff are enabled. Spring adds HSTS on secure requests. The AWS target uses
+CSRF, PostgreSQL sessions, role and clinic checks, separate database users, CSP and
+nosniff are enabled. Helmet enables HSTS in secure-cookie mode. The AWS target uses
 native proxy handling behind an ALB-only security group. Never expose it directly.
 The form-login limiter allows ten attempts per username and 600 per immediate
 network peer in a one-minute window across replicas. Nginx additionally limits
-login traffic. Monitoring Basic authentication is outside this form-login rule.
+login traffic. The operator scrape also has a separate Basic auth limit.
 There is no WAF, automatic rotation or general per-user write quota.
 
 Existing shared-password demo volumes require explicit rotation. Run scripts/setup.sh,
@@ -120,7 +126,7 @@ rebuild the images, stop API and worker traffic, then run
 `ROTATE_DEMO_CREDENTIALS=true docker compose --profile app run --rm migrate`
 only on your dedicated synthetic database. This replaces all account passwords
 with the three configured values and invalidates all sessions. Restart the stack
-without the flag. Database bootstrap uses POSTGRES_PASSWORD. Java processes
+without the flag. Database bootstrap uses POSTGRES_PASSWORD. Node processes
 receive DB_PASSWORD for their individual role.
 
 ## Review the UI

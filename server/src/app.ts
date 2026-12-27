@@ -142,45 +142,43 @@ app.use("/docs", operator, swagger.serve, swagger.setup(spec));
 app.use(() => {
   throw new Problem(404);
 });
+function errorStatus(e: unknown) {
+  if (e instanceof Problem) return e.status;
+  if (e instanceof z.ZodError) return 400;
+  if (
+    typeof e === "object" &&
+    e &&
+    "status" in e &&
+    typeof e.status === "number" &&
+    [400, 403, 413, 415].includes(e.status)
+  )
+    return e.status;
+  const sqlState = code(e) ?? "";
+  if (sqlState === "23505") return 409;
+  if (sqlState === "23514") return 422;
+  if (
+    sqlState.startsWith("08") ||
+    ["55P03", "40P01", "40001", "57014", "57P01", "P1001", "P2024"].includes(
+      sqlState,
+    )
+  )
+    return 503;
+  if (e instanceof Error && /timeout|connection|connect/i.test(e.message))
+    return 503;
+  return 500;
+}
 const errors: ErrorRequestHandler = (e, _req, res, next) => {
   if (res.headersSent) return next(e);
   const c = code(e);
-  const status =
-    e instanceof Problem
-      ? e.status
-      : e instanceof z.ZodError
-        ? 400
-        : [400, 403, 413, 415].includes(e.status)
-          ? e.status
-          : c === "23505"
-            ? 409
-            : c === "23514"
-              ? 422
-              : e instanceof Error &&
-                  (/timeout|connection|connect/i.test(e.message) ||
-                    c?.startsWith("08") ||
-                    [
-                      "55P03",
-                      "40P01",
-                      "40001",
-                      "57014",
-                      "57P01",
-                      "P1001",
-                      "P2024",
-                    ].includes(c ?? ""))
-                ? 503
-                : 500;
+  const status = errorStatus(e);
   const requestId = res.get("X-Request-ID");
   if (status >= 500) log.error({ requestId, code: c }, "Request failed");
   if (status === 429) res.set("Retry-After", "60");
-  res
-    .status(status)
-    .type("application/problem+json")
-    .json({
-      type: "about:blank",
-      title: STATUS_CODES[status],
-      status,
-      requestId,
-    });
+  res.status(status).type("application/problem+json").json({
+    type: "about:blank",
+    title: STATUS_CODES[status],
+    status,
+    requestId,
+  });
 };
 app.use(errors);

@@ -1,3 +1,4 @@
+import { HashRouter, useLocation, useNavigate } from "react-router";
 import { CreateDrive } from "./CreateDrive";
 import { StaffSummary } from "./StaffSummary";
 import { useEffect, useRef, useState } from "react";
@@ -28,7 +29,11 @@ import "./style.css";
 
 function App() {
   const [user, setUser] = useState<User>();
-  const [tab, setTab] = useState("");
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const pathFor = (label: string) =>
+    "/" + label.toLowerCase().replaceAll(" ", "-");
+  const setTab = (label: string) => navigate(pathFor(label));
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [drives, setDrives] = useState<Drive[]>([]);
@@ -50,6 +55,8 @@ function App() {
     : staff
       ? ["My drives", "Create drive"]
       : ["Find a drive", "Appointments", "Inbox"];
+
+  const tab = tabs.find((t) => pathFor(t) === pathname) ?? tabs[0];
 
   async function run(job: () => Promise<void>, quiet = false) {
     if (pending.current) return;
@@ -108,13 +115,6 @@ function App() {
   async function session() {
     const u = await api<User>("/me");
     setUser(u);
-    setTab(
-      u.role === "STAFF"
-        ? "My drives"
-        : u.role === "OPERATOR"
-          ? "Operations"
-          : "Find a drive",
-    );
     setEntries([]);
     setMessages([]);
     setDrives([]);
@@ -227,6 +227,7 @@ function App() {
               onClick={() =>
                 run(async () => {
                   await api("/session", "DELETE");
+                  navigate("/", { replace: true });
                   setUser(undefined);
                 })
               }
@@ -454,6 +455,8 @@ function App() {
 }
 createRoot(document.getElementById("root")!).render(
   <PortalBoundary>
-    <App />
+    <HashRouter>
+      <App />
+    </HashRouter>
   </PortalBoundary>,
 );

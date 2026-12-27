@@ -143,6 +143,7 @@ test("resident books, reloads history and cancels from mobile", async ({
   await expect(page.getByText("CONFIRMED", { exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole("tab", { name: "Appointments" }).click();
+  await expect(page).toHaveURL(/#\/appointments$/);
   await click("Cancel");
   await expect(page.getByText("CANCELLED", { exact: true })).toBeVisible();
   expect(

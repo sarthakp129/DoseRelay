@@ -48,5 +48,9 @@
     "test": "vitest run --coverage",
     "check": "eslint src tests && prettier --check src tests",
     "start": "node dist/server.js"
+  },
+  "overrides": {
+    "effect": "3.22.6",
+    "mysql2": "3.27.0"
   }
 }

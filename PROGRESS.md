@@ -55,3 +55,18 @@ Linux host. Record CPU throttling and pool wait alongside setup failures by
 request ID. Compare the same configuration before changing pool sizes. Keep
 raw logs private. See [Learning](LEARNING.md) for the walkthrough and
 [Deployment](DEPLOYMENT.md) for the cost and approval boundary.
+
+## TypeScript migration
+
+The table above describes the Java reference. Node.js now serves Compose.
+Base 8f2b393 passed ./mvnw -o clean verify (16), frontend npm ci, check and
+build (2) and scripts/e2e.sh (11). The Express implementation at 8d6968a
+uses the same browser contracts. scripts/node-test.sh upgrade passed 9
+Vitest tests including real 100 and 500 request races, replays and outbox
+recovery, then Flyway verified V8. The first mobile test exposed a blank
+date mismatch. The corrected run passed all 11 journeys. The original k6
+client uses arbitrary 128-bit UUID-shaped request keys. Strict version checks
+initially rejected all five bookings. The compatible GUID validator passed
+the repeated 5, 10, 50 and 100 resident runs including delivery and SQL checks.
+The two-API Compose preview served the mobile resident portal. The reference
+implementation stays available while the larger experiments run.
