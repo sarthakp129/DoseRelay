@@ -3,14 +3,18 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export USERS=${1:-100}
 case "$USERS" in
+  5|10) export PREP_SECONDS=10 ;;
+  50) export PREP_SECONDS=22 ;;
+  250) export PREP_SECONDS=85 ;;
   100) export PREP_SECONDS=35 ;;
   500) export PREP_SECONDS=160 ;;
-  *) echo 'Choose 100 or 500'; exit 2 ;;
+  *) echo 'Choose 5, 10, 50, 100, 250 or 500'; exit 2 ;;
 esac
 if [[ ${WRITE_STEPS:-0} == 1 ]]; then
   [[ $USERS == 500 && ${WRITE_FAILOVER:-0} == 0 ]] || exit 2
 fi
 export COMPOSE_PROJECT_NAME="drrace$(openssl rand -hex 5)" COMPOSE_PROFILES=app DB_PORT=16435 WEB_PORT=13001
+export SESSION_SECRET="$(openssl rand -hex 32)"
 export API_DB_PASSWORD="$(openssl rand -hex 24)" WORKER_DB_PASSWORD="$(openssl rand -hex 24)"
 export STAFF_PASSWORD="$(openssl rand -hex 16)" OPERATOR_PASSWORD="$(openssl rand -hex 16)"
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)" DEMO_PASSWORD="$(openssl rand -hex 16)"

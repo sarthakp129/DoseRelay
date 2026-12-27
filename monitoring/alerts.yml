@@ -21,7 +21,7 @@ groups:
         annotations:
           summary: Check worker logs before residents miss offers
       - alert: DatabasePoolPressure
-        expr: max(hikaricp_connections_pending{job="doserelay"}) > 0
+        expr: max(doserelay_pool_pending{job="doserelay"}) > 0
         for: 2m
         labels: {severity: warning}
         annotations:

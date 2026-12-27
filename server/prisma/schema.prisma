@@ -1,0 +1,17 @@
+// Only the subset Prisma reads. Versioned SQL owns all DDL.
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated"
+  importFileExtension = "js"
+}
+datasource db {
+  provider = "postgresql"
+}
+model Account {
+  id String @id @db.Uuid
+  login String @unique
+  password_hash String
+  role String
+  clinic String? @map("clinic_id") @db.Uuid
+  @@map("accounts")
+}
