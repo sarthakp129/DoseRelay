@@ -1,5 +1,61 @@
 # Local evidence
 
+## Express migration measurements
+
+Runs used disposable PostgreSQL 17 volumes, two replicas, one worker, 500
+synthetic residents available and k6 1.5. Each virtual user signs in once
+and attempts one timed write to the same drive. The small runs used one
+seat. The larger runs used 100 seats. HTTP/s includes sign-in and waiting
+for the barrier. Latency measures the booking request only.
+
+| Runtime | Users | Confirmed / waiting | Booking p95 / p99 (ms) | HTTP failures / attempts | HTTP/s | Inbox |
+|---|---:|---:|---:|---:|---:|---:|
+| Node | 5 | 1 / 4 | 71.06 / 71.79 | 0 / 26 | 2.58 | 5 |
+| Node | 10 | 1 / 9 | 127.14 / 128.68 | 0 / 51 | 5.02 | 10 |
+| Node | 50 | 1 / 49 | 250.62 / 255.11 | 0 / 251 | 11.27 | 50 |
+| Node | 100 | 1 / 99 | 635.45 / 650.51 | 0 / 501 | 14.03 | 100 |
+| Node | 250 | 100 / 150 | 1190 / 1220 | 0 / 1251 | 14.50 | 250 |
+| Node | 500 | 100 / 400 | 2100 / 2190 | 0 / 2501 | 15.41 | 500 |
+| Java | 500 | 100 / 400 | 2070 / 2140 | 0 / 2501 | 15.39 | 500 |
+
+All six corrected Node cases passed SQL integrity and recipient matching.
+The first three met the 500 ms p95 target. Both 500-user trials missed it.
+A 30 ms p95 gap in two individual runs is too small to establish a speedup.
+
+Java ran from 8f2b393. The Node series began from the 8d6968a server sources
+with compiled files mounted read-only into the Node image to reuse local
+layers. During the 100-user setup, the build was refreshed with the dependency
+and error handling changes in 64ea645. Use 64ea645 to reproduce the later
+runs. No retries were added to make these tests pass. The first five-user
+attempt failed five HTTP 400s before the key format fix. See
+[incident notes](docs/INCIDENT_REPORTS.md).
+
+Use the README builds, then run `scripts/race.sh 5` and repeat for 10, 50,
+100, 250 and 500. Build Java and the frontend in a separate checkout of
+8f2b393 for its original `scripts/race.sh 500`. Both 500-user cases use a
+160-second preparation barrier, one drive, identical capacity and the same
+SQL checks. Java has five general connections with three booking permits.
+Node uses five general connections and three separate booking connections.
+The pool differences are part of the implementation comparison.
+
+These are single observations on a shared four-CPU, 32 GiB Linux environment.
+Other activity overlapped some runs. Rootless Docker reported nearly identical
+memory across processes and figures above configured limits. These samples
+cannot support per-service utilization claims. The shared disk approached
+capacity while copying container layers. With 500 seeded accounts and this
+resource limit, no 1,000-user run was attempted. The experiment cannot rank
+the two runtimes or establish sustained service capacity.
+
+A single busy drive serializes writes, including the deferred capacity check.
+Pool isolation keeps waiting bookings out of session connections, but the
+three booking slots still queue on the same lock. To distinguish a pool
+timeout from database contention, measure connection wait and lock samples
+on repeated runs with one drive versus independent drives. The earlier
+incomplete Java run showed acquisition timeouts. Its exact cause remains
+unresolved.
+
+## Historical Java evidence
+
 ## Five paired runs with 500 residents
 
 The question was whether 500 synthetic residents could book against one drive

@@ -1,0 +1,9 @@
+image: doserelay:lab
+postgresHost: postgres
+secret: doserelay-lab
+replicas: 2
+offerSeconds: 300
+ingress:
+  enabled: false
+  host: doserelay.localhost
+autoscale: false

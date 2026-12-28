@@ -7,9 +7,10 @@ PostgreSQL 17 decides who gets a seat. A separate Node worker delivers inbox upd
 A cancellation reserves the seat for the next eligible waiter, with a five-minute
 acceptance window. Try the race locally, inspect the SQL and see how notifications recover.
 
-In [ten Java baseline runs with 500 residents](BENCHMARKS.md), all drives stayed within
-100 seats. All five paced runs and four of five simultaneous bursts completed
-every booking. Burst p95 was 3.11 seconds at the median, above the 500 ms goal.
+The [local 500-resident experiment](BENCHMARKS.md) produced 100 confirmations,
+400 waiting entries and 500 matching inbox deliveries. Booking p95 was
+2.10 seconds on Node and 2.07 seconds on Java in individual runs. Both
+missed the 500 ms goal. Earlier Java trials include a failed burst.
 
 **Local demo. Terraform validated. No live AWS deployment.**
 [Evidence](BENCHMARKS.md) · [System design](ARCHITECTURE.md) · [Deployment limits](DEPLOYMENT.md)

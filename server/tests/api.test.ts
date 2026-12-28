@@ -162,3 +162,107 @@ test("keysets with identical names and times", async () => {
     );
   }
 });
+
+test("accept opaque Java UUID keys while enforcing clinic scope at check-in", async () => {
+  const id = await drive();
+  const agent = request.agent(app);
+  const token = async () => (await agent.get("/api/v1/csrf")).body.token;
+  const csrf = await token();
+  await agent
+    .post("/api/v1/session")
+    .type("form")
+    .send({
+      username: b.login,
+      password: process.env.DEMO_PASSWORD,
+      _csrf: csrf,
+    })
+    .expect(204);
+  const headers = {
+    "X-CSRF-TOKEN": await token(),
+    "Idempotency-Key": "f1234567-1234-fabc-0123-123456789abc",
+  };
+  const response = await agent
+    .post("/api/v1/entries")
+    .set(headers)
+    .send({ driveId: id })
+    .expect(201);
+  const retried = await agent
+    .post("/api/v1/entries")
+    .set(headers)
+    .send({ driveId: id })
+    .expect(201);
+  expect(retried.body).toEqual(response.body);
+  const foreign = (
+    await db.query(
+      "SELECT id,role,login,clinic_id clinic FROM accounts WHERE login='staff2'",
+    )
+  ).rows[0];
+  await owner.query(
+    "UPDATE vaccination_drives SET opens_at=now()-interval '1h',cutoff_at=now()-interval '1 minute',starts_at=now() WHERE id=$1",
+    [id],
+  );
+  await expect(
+    change(foreign, response.body.id, "check-in"),
+  ).rejects.toMatchObject({ status: 404 });
+  expect((await change(staff, response.body.id, "check-in")).state).toBe(
+    "CHECKED_IN",
+  );
+});
+test("a database trigger rejects a concurrent attempt to bypass the last-seat lock", async () => {
+  const id = await drive();
+  const attempts = await Promise.allSettled(
+    [a, b].map((user) =>
+      db.query(
+        "INSERT INTO appointment_entries(resident_id,drive_id,state) VALUES($1,$2,'CONFIRMED')",
+        [user.id, id],
+      ),
+    ),
+  );
+  expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  expect(attempts.find((r) => r.status === "rejected")).toMatchObject({
+    reason: { code: "23514" },
+  });
+});
+test("staff pages are bounded and the last waiter keeps global position 20000", async () => {
+  const id = await drive();
+  await owner.query(
+    `WITH fixture AS (
+ INSERT INTO accounts(login,password_hash,role)
+ SELECT 'rankfixture'||i,'disabled','RESIDENT' FROM generate_series(1,20000) i RETURNING id)
+ INSERT INTO appointment_entries(resident_id,drive_id,state) SELECT id,$1,'WAITING' FROM fixture`,
+    [id],
+  );
+  const start = performance.now();
+  const page = await summary(staff, id, {});
+  const ms = performance.now() - start;
+  expect(page.total).toBe(20000);
+  expect(page.items).toHaveLength(100);
+  expect(page.items[0].position).toBe(20000);
+  expect(ms).toBeLessThan(2000);
+  expect(
+    (await summary(staff, id, { cursor: page.nextCursor })).items[0].position,
+  ).toBe(19900);
+});
+test("inbox cursor resolves timestamp ties and never returns foreign messages", async () => {
+  const id = await drive();
+  await owner.query(
+    "INSERT INTO appointment_entries(resident_id,drive_id,state) SELECT $1,$2,'CANCELLED' FROM generate_series(1,150)",
+    [d.id, id],
+  );
+  await owner.query(
+    "UPDATE appointment_history h SET changed_at=now()+interval '1 day' FROM appointment_entries e WHERE h.entry_id=e.id AND e.drive_id=$1",
+    [id],
+  );
+  await owner.query(
+    "INSERT INTO notification_inbox(event_id,resident_id) SELECT h.id,e.resident_id FROM appointment_entries e JOIN appointment_history h ON h.entry_id=e.id WHERE e.drive_id=$1",
+    [id],
+  );
+  const page = await list("inbox", d, {});
+  expect(page.items).toHaveLength(100);
+  const rest = await list("inbox", d, { cursor: page.next });
+  expect(rest.items.length).toBeGreaterThanOrEqual(50);
+  expect(new Set([...page.items, ...rest.items].map((m) => m.id)).size).toBe(
+    100 + rest.items.length,
+  );
+  expect((await list("inbox", a, { cursor: page.next })).items).toEqual([]);
+});

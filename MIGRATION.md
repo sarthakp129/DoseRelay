@@ -72,3 +72,18 @@ flowchart LR
 Normal verification ends at the image scan. See DEPLOYMENT.md for the
 separate cloud approval and cost boundary. No cloud credentials are needed
 to run the demo or integration tests.
+
+## Evidence and study notes
+
+- [API and state diagrams](ARCHITECTURE.md)
+- [Performance comparison and experimental limits](BENCHMARKS.md)
+- [Transaction walkthrough](docs/DATABASE_CONCURRENCY.md)
+- [Monitoring and diagnosis](docs/OBSERVABILITY.md)
+- [Migration failures](docs/INCIDENT_REPORTS.md)
+- [Interview practice](docs/INTERVIEW_PREPARATION.md)
+- [Defensible project bullets](docs/RESUME_POINTS.md)
+- [Infrastructure estimates, approvals and teardown](DEPLOYMENT.md)
+
+The local demo uses no paid services. Operational cost depends on region
+and duration. The earlier AWS estimate is illustrative and needs current
+pricing before any lab. No cloud deployment or production SLA is claimed.

@@ -99,7 +99,7 @@ queue handles repeatedly unacknowledged messages, a separate failure path.
   The migration runner checks recorded digests. Add a new migration for schema changes.
   Editing an applied migration breaks its checksum and reproducibility.
 - A failed readiness probe stops a load balancer sending new work to a replica.
-  Liveness is narrower. Restarting every healthy JVM during a database outage
+  Liveness is narrower. Restarting every healthy API during a database outage
   can create a reconnect storm. Compose itself does not route based on ongoing
   health checks. Nginx uses DNS and upstream failures.
 - Prometheus scrapes counters and gauges. Grafana queries them. Sum request
@@ -229,8 +229,8 @@ tuning concurrency. External alert routing is still pending.
 Find the response X-Request-ID, match it to requestId in the problem body,
 then look for that value in application logs. The server accepts bounded
 safe incoming IDs for correlation. These IDs can be reused by clients and
-are unsuitable for authentication. MVC advice handles controller errors
-while security filters need their own writers. JaCoCo covers the Maven test
+are unsuitable for authentication. Express error middleware handles route errors
+and CSRF failures. Vitest reports Node coverage. JaCoCo covers the reference
 JVM. Browser journeys start separate applications and do not increase that
 report's percentages.
 

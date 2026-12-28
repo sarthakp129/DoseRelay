@@ -70,3 +70,24 @@ initially rejected all five bookings. The compatible GUID validator passed
 the repeated 5, 10, 50 and 100 resident runs including delivery and SQL checks.
 The two-API Compose preview served the mobile resident portal. The reference
 implementation stays available while the larger experiments run.
+
+## Migration verification after 64ea645
+
+- npm ci --ignore-scripts, npm run build, npm run check and npm audit in
+  server passed with the patched dependency lock. scripts/node-test.sh upgrade
+  passed 13 cases including 20,000 waiters, direct concurrent writes, foreign
+  check-in rejection and cursor ties. scripts/node-e2e.sh passed all 11 browser
+  journeys. Frontend check and build passed with two component tests. Alert
+  rules and the simulated release rollback test passed.
+- All six corrected Node bursts passed integrity and delivery gates. The
+  500-user booking p95 was 2.10 s. See BENCHMARKS.md for the comparison.
+- Grafana listed DoseRelay operations. Both Prometheus targets reported up.
+  Terraform validation passed and Helm lint and optional template rendering
+  passed. Kubernetes, live SQS, tracing export and AWS remain unverified.
+- GitHub run 52098753740 rejected the original Node image. A local scan
+  identified npm's bundled tar. The rebuilt runtime leaves package managers
+  out and passed the local fixable HIGH/CRITICAL gate using cached Trivy data.
+  Check the hosted Verify run for the new revision before merging PR 10.
+- Next experiment after merge: repeat the 500-resident burst on an idle
+  machine with isolated CPU accounting. The shared host could not attribute
+  CPU and memory to individual containers reliably.

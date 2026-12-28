@@ -1,0 +1,4 @@
+apiVersion: v2
+name: doserelay
+description: Local API and worker using an existing isolated PostgreSQL database
+version: 0.1.0

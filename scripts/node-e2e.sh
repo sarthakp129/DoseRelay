@@ -5,7 +5,8 @@ export COMPOSE_PROJECT_NAME="drtest$(openssl rand -hex 6)" DB_PORT=15433
 export API_DB_PASSWORD="$(openssl rand -hex 24)" WORKER_DB_PASSWORD="$(openssl rand -hex 24)"
 export STAFF_PASSWORD="$(openssl rand -hex 16)" OPERATOR_PASSWORD="$(openssl rand -hex 16)"
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)" DEMO_PASSWORD="$(openssl rand -hex 16)"
-export PGPORT=$DB_PORT SESSION_SECRET="$(openssl rand -hex 32)"
+export PGHOST=127.0.0.1 PGPORT=$DB_PORT SESSION_SECRET="$(openssl rand -hex 32)"
+unset SECURE_COOKIES ROTATE_DEMO_CREDENTIALS RDS_CA
 export OFFER_SECONDS=6 QUEUE_URL=""
 export API_TARGET=http://127.0.0.1:18090
 log=$(mktemp -d)

@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}
+data:
+  PGHOST: {{ .Values.postgresHost | quote }}
+  PGPORT: "5432"
+  OFFER_SECONDS: {{ .Values.offerSeconds | quote }}
+{{- range $role := list "api" "worker" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-{{ $role }}
+spec:
+  replicas: {{ if eq $role "api" }}{{ $.Values.replicas }}{{ else }}1{{ end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels: {app: {{ $.Release.Name }}-{{ $role }}}
+  template:
+    metadata:
+      labels: {app: {{ $.Release.Name }}-{{ $role }}}
+      annotations:
+        config: {{ printf "%s-%v" $.Values.postgresHost $.Values.offerSeconds | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: {{ $role }}
+          image: {{ $.Values.image | quote }}
+          imagePullPolicy: IfNotPresent
+          command: ["node", "dist/{{ if eq $role "api" }}server{{ else }}worker{{ end }}.js"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          envFrom:
+            - configMapRef: {name: {{ $.Release.Name }}}
+          env:
+            - name: APP_ROLE
+              value: {{ $role }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.secret }}, key: {{ upper $role }}_DB_PASSWORD}
+          {{- if eq $role "api" }}
+            - name: SESSION_SECRET
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.secret }}, key: SESSION_SECRET}
+          ports:
+            - {name: http, containerPort: 8090}
+          readinessProbe:
+            httpGet: {path: /api/v1/ops/health/readiness, port: http}
+            timeoutSeconds: 4
+          livenessProbe:
+            httpGet: {path: /api/v1/ops/health/liveness, port: http}
+            timeoutSeconds: 3
+          {{- else }}
+          readinessProbe:
+            exec:
+              command: ["node","-e","if(Date.now()-Number(require('fs').readFileSync('/tmp/doserelay-worker'))>45000)process.exit(1)"]
+            timeoutSeconds: 4
+          {{- end }}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  selector: {app: {{ .Release.Name }}-api}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Release.Name }}
+                port: {number: 80}
+{{- end }}
+{{- if .Values.autoscale }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{ .Release.Name }}-api}
+  minReplicas: 2
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}
+{{- end }}
