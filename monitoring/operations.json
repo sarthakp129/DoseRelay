@@ -83,7 +83,7 @@
       },
       "targets": [
         {
-          "expr": "sum(hikaricp_connections_active)",
+          "expr": "sum(doserelay_pool_active)",
           "refId": "A"
         }
       ]
@@ -104,7 +104,7 @@
       },
       "targets": [
         {
-          "expr": "max(process_cpu_usage)",
+          "expr": "sum(rate(process_cpu_seconds_total[2m]))",
           "refId": "A"
         }
       ]
@@ -112,7 +112,7 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "JVM heap bytes",
+      "title": "Node heap bytes",
       "datasource": {
         "uid": "doserelay",
         "type": "prometheus"
@@ -125,7 +125,7 @@
       },
       "targets": [
         {
-          "expr": "sum(jvm_memory_used_bytes{area=\"heap\"})",
+          "expr": "sum(nodejs_heap_size_used_bytes)",
           "refId": "A"
         }
       ]

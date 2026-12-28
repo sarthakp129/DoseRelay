@@ -2,3 +2,10 @@
 !backend/target/doserelay-0.1.0-SNAPSHOT.jar
 !frontend/dist/**
 !rds.pem
+!backend/src/main/resources/db/migration/**
+!server/package*.json
+!server/tsconfig.json
+!server/src/**
+server/src/generated/
+!server/prisma/**
+!server/sql/**

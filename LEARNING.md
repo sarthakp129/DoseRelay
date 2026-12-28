@@ -11,7 +11,7 @@ people can still press their own buttons together.
 sequenceDiagram
  participant R as React
  participant N as Nginx
- participant J as Spring API
+ participant J as Express API
  participant P as PostgreSQL
  R->>N: POST /api/v1/entries with session, CSRF and key
  N->>J: Forward to a replica
@@ -27,26 +27,33 @@ development. Vite builds browser files, Tailwind supplies layout utilities and
 Nginx serves them in Compose. A single browser origin avoids cross-site cookies.
 The small client in client.ts sends a CSRF token with writes. It gets the token
 from the server, which also checks a session cookie inaccessible to page scripts.
-Spring Security compares a supplied password against a BCrypt hash. Spring Session
+The API compares a supplied password against a BCrypt hash. Express
 stores sessions in PostgreSQL so replica B understands a login made through A.
 
-Try reading Security.java, then Api.java, then Allocation.java. Follow the entry
-ID from the HTTP response to the migration in V3. JDBC lets us see the exact SQL.
-HikariCP lends a small number of database connections to many requests. When they
+Read server/src/auth.ts, app.ts and allocation.ts. Follow the entry
+ID from the HTTP response to the migration in V3. See sql.ts for the exact statements.
+The pg pool lends a small number of database connections to many requests. When they
 are all busy, another caller waits. Too many connections can overload PostgreSQL.
 
 ## One lock, three outcomes
 
 PostgreSQL holds a row lock until commit or rollback. A second writer to the
 same drive waits. Its next query under READ COMMITTED sees the first commit.
-A Java synchronized block would protect only one process. Different drive rows
+A process-local lock would protect only one process. Different drive rows
 can progress independently. The trade-off is visible in BENCHMARKS.md.
 
-Each API has five database connections. If five bookings wait on one busy
-drive, even looking up a signed-in user can stall. A fair Java semaphore lets
-three bookings at a time enter transactions in each API. Other bookings wait up
-to six seconds outside the pool, then get HTTP 503. A retry should reuse the
-same key. Other requests can still consume the remaining connections.
+Each API has five general connections and three booking connections.
+A hot drive can fill the booking pool without taking every session connection.
+After three seconds waiting for a connection, callers can receive a 503.
+Reusing the key protects a retry. Two API replicas can use 16 connections
+between them, plus five for the worker. Check database limits before scaling.
+
+Node runs JavaScript callbacks on an event loop. While one request awaits a
+PostgreSQL reply, another can run. That also means two bookings can overlap
+even in a single process. Awaiting a query does not protect a seat. Each
+transaction holds one client until commit or rollback. BCrypt uses asynchronous
+native work to keep password checks off the event loop.
+
 This limit can slow unrelated drives too. The database lock still protects
 capacity across all replicas. FIFO begins at database queue admission.
 
@@ -85,14 +92,14 @@ queue handles repeatedly unacknowledged messages, a separate failure path.
 - `docker compose --profile app ps` shows running processes and probe state.
 - `docker compose exec db psql -U doserelay` opens the local database. Try
   `SELECT state,count(*) FROM appointment_entries GROUP BY state;`.
-- The migrate container runs Flyway before the API starts. It exits after
+- The migrate container runs versioned SQL before the API starts. It exits after
   provisioning credentials. Think of the owner as the person allowed to build
   the clinic, while a receptionist can update bookings without redesigning it.
   Tests check that the worker cannot read session or account rows.
-  Flyway runs versioned migrations. Add a new migration for schema changes.
+  The migration runner checks recorded digests. Add a new migration for schema changes.
   Editing an applied migration breaks its checksum and reproducibility.
 - A failed readiness probe stops a load balancer sending new work to a replica.
-  Liveness is narrower. Restarting every healthy JVM during a database outage
+  Liveness is narrower. Restarting every healthy API during a database outage
   can create a reconnect storm. Compose itself does not route based on ongoing
   health checks. Nginx uses DNS and upstream failures.
 - Prometheus scrapes counters and gauges. Grafana queries them. Sum request
@@ -137,7 +144,7 @@ network, database, permissions and queue. See DEPLOYMENT.md before any cloud wor
 
 Evidence-backed resume wording, after you can explain and reproduce the results
 
-- Built a Java and PostgreSQL booking system using drive-level locks, replay keys
+- Built a TypeScript and PostgreSQL booking system using drive-level locks, replay keys
   and a transactional outbox. Local k6 tests allocated 100 seats across 500
   synthetic callers with 400 waitlisted and zero detected capacity violations.
 - Tested two API replicas behind Nginx. Completed 1,824 local drive searches with
@@ -222,8 +229,8 @@ tuning concurrency. External alert routing is still pending.
 Find the response X-Request-ID, match it to requestId in the problem body,
 then look for that value in application logs. The server accepts bounded
 safe incoming IDs for correlation. These IDs can be reused by clients and
-are unsuitable for authentication. MVC advice handles controller errors
-while security filters need their own writers. JaCoCo covers the Maven test
+are unsuitable for authentication. Express error middleware handles route errors
+and CSRF failures. Vitest reports Node coverage. JaCoCo covers the reference
 JVM. Browser journeys start separate applications and do not increase that
 report's percentages.
 
@@ -243,7 +250,7 @@ the full entry. Automated axe checks cannot establish full WCAG compliance.
 
 ## Why the cloud lab is optional
 
-Running two local APIs is enough to show why a Java lock cannot guard a shared
+Running two local APIs is enough to show why an in-memory lock cannot guard a shared
 seat. An AWS lab would test different questions. Can a replacement task reach
 the private database? Can it read only its own secrets? Does the alarm arrive
 if expiry stops? Static Terraform checks cannot answer these.

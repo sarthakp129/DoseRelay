@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
  Browser[React browser] --> N[Nginx]
- N --> A[Spring API replicas]
+ N --> A[Express API replicas]
  A --> P[(PostgreSQL)]
  W[Worker] --> P
  P -. outbox .-> W
@@ -15,15 +15,16 @@ flowchart LR
  M --> A
 ```
 
-One Spring Boot codebase runs HTTP and worker profiles as independent processes.
+One TypeScript codebase runs HTTP and worker entry points as independent processes.
 This keeps allocation and notification intent in one atomic database transaction.
 A separate booking microservice would introduce distributed coordination. Redis
 would duplicate authoritative inventory. Neither is needed for this workload.
 
-Security and Accounts authenticate synthetic users with BCrypt and JDBC sessions.
-Api dispatches typed requests. Directory holds clinic, drive and reporting queries.
-Allocation owns transactions and critical SQL. Worker handles expiry and delivery.
-Trace attaches a request ID. Telemetry samples aggregate counts for Micrometer.
+In server/src, auth.ts verifies BCrypt credentials with Prisma account lookups.
+Express sessions live in PostgreSQL. app.ts handles routes, directory.ts reads
+pages, allocation.ts manages transactions and sql.ts contains bound SQL.
+worker.ts schedules expiry and delivery. Pino includes request IDs and
+metrics.ts serves real counters, histograms and database aggregates.
 No session affinity is required. Worker processes share the database, without HTTP.
 
 ## Storage
@@ -44,7 +45,7 @@ erDiagram
 
 The exact columns and constraints are in backend/src/main/resources/db/migration.
 V1 creates clinics and an index for district/location equality. Current substring
-search can still scan. V2 adds Spring Session tables. V3 defines allocation and
+search can still scan. V2 retains the reference Spring Session tables. V9 adds node_session for Express. V3 defines allocation and
 notifications. V4 creates restricted API and worker logins on a dedicated cluster.
 Only the one-shot migration process receives the owner password. The PostgreSQL
 driver provisions separate SCRAM credentials. The worker cannot read accounts or
@@ -86,7 +87,7 @@ Use a fresh CSRF token after login. The booking payload is one UUID, so comparin
 drive IDs is sufficient for the current request model. Unauthorized access returns
 401 or 403. Ownership checks can return 404. Invalid transitions and changed keys
 return 409. Closed windows return 422. Transient database failures can return 503.
-Application error responses use application/problem+json with status, title and requestId. Match the X-Request-ID response header to local logs. Proxy errors can differ. Operators can GET /v3/api-docs for generated MVC routes. Form login and logout run in Spring Security filters and are listed above. See frontend/tests/journey.spec.ts for contract checks.
+Application error responses use application/problem+json with status, title and requestId. Match the X-Request-ID response header to local logs. Proxy errors can differ. Operators can GET /v3/api-docs or open /docs/ for Swagger UI. The specification is maintained in server/src/spec.ts. See frontend/tests/journey.spec.ts for contract checks.
 
 Staff summary now returns {items,total,counts,nextCursor}. Deploy the UI and API together. Supply size (1–500, default 100), an optional cursor from the previous page and ref for UUID substring search. Positions and six state counts cover the full authorized drive. Each request uses one consistent snapshot. Pages run newest queue number first.
 

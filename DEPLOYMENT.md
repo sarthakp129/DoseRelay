@@ -66,7 +66,7 @@ AWS Budgets notifications and a teardown timer before starting. No free tier ass
    three distinct Secrets Manager ARNs for resident, staff and operator synthetic
    passwords (16–64 printable ASCII characters excluding spaces). Use demo_password_secret_arn,
    staff_password_secret_arn and operator_password_secret_arn.
-   Keep secrets out of Terraform variables. Review service availability, quotas
+   Provide session_secret_arn for a separate random signing secret of at least 32 characters. Keep secret values out of Terraform variables. Review service availability, quotas
    and the provider plan. Only with separate permission bootstrap the ECR
    repository before the first immutable image. The stack expects an existing
    image digest. A reviewed repository-only bootstrap can use a separate state
@@ -79,7 +79,7 @@ AWS Budgets notifications and a teardown timer before starting. No free tier ass
    These account-level prerequisites are external to this demo Terraform.
 5. Verify the hosted build can download the official RDS CA bundle. This computer
    received HTTP 403 from truststore.pki.rds.amazonaws.com. Do not disable TLS
-   verification. The local bundled image was tested without an RDS connection.
+   verification. The Node AWS target bundles the frontend and RDS CA. This path needs a live lab.
 6. After explicit approval, use the publish-only workflow operation for the first
    approved image. Provide its digest to Terraform, review the complete plan and
    obtain separate permission before provisioning. Leave enable_services false
@@ -117,7 +117,7 @@ circuit breaker also requests rollback. Test this under supervision before
 relying on it. A cancelled runner or failed rollback needs manual inspection.
 Save previous task definitions and digests. Prefer additive database changes,
 deploy compatible readers first, backfill, and remove old columns only after the
-rollback window closes. Rolling back a JAR does not reverse Flyway.
+rollback window closes. Rolling back an image does not reverse SQL migrations.
 
 ## Teardown checklist
 
@@ -178,3 +178,40 @@ in the post-demo inventory. Retain encrypted state and its version history
 until teardown is verified. The bootstrap resources have deletion protection
 and their own lifecycle. Review residual storage and any legacy table costs
 separately. Never delete state or its history automatically.
+
+## Optional local Helm lab
+
+The chart runs a bundled React and Express image plus a separate worker.
+It assumes a pre-migrated, isolated PostgreSQL 17 service named postgres in
+the same namespace. Use only a dedicated local Kind context. Keep migrations
+outside rolling updates so live containers never receive the owner password.
+Use the same generated credentials for provisioning and the runtime Secret.
+
+~~~bash
+# Check this targets your disposable local cluster before continuing
+kubectl config current-context
+helm lint infrastructure/helm/doserelay --strict
+helm template dose infrastructure/helm/doserelay --namespace dose \
+  --set ingress.enabled=true,autoscale=true
+# Build frontend/dist as described in README first
+docker build -f server/Dockerfile --target bundled -t doserelay:lab .
+kind load docker-image doserelay:lab --name doserelay
+kubectl create namespace dose
+# Once the isolated database is ready, pass only runtime keys
+grep -E '^(SESSION_SECRET|API_DB_PASSWORD|WORKER_DB_PASSWORD)=' .env |
+  kubectl -n dose create secret generic doserelay-lab --from-env-file=/dev/stdin
+helm upgrade --install dose infrastructure/helm/doserelay -n dose --wait
+kubectl -n dose port-forward service/dose 3002:80
+~~~
+
+Use a second terminal for `kubectl -n dose scale deployment/dose-api --replicas=3`
+and `kubectl -n dose rollout status deployment/dose-api`. Verify each replica
+becomes ready before testing a single-pod restart. Enable autoscale only with
+Metrics Server present. Ingress is optional and requires a configured nginx
+controller. For subsequent releases load unique tags into Kind, set image
+on upgrade and use `helm history dose -n dose` to choose a compatible revision
+for `helm rollback dose REVISION -n dose --wait`. Uninstall only this release
+after the experiment. Its database and Secret are managed separately.
+
+Helm 3.19 strict lint and rendering passed locally. No Kubernetes cluster
+was started. Scaling, ingress, HPA and rollback remain unverified.

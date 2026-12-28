@@ -1,4 +1,4 @@
-name: Weekly frontend dependency audit
+name: Weekly dependency audits
 on:
   schedule:
     - cron: '31 3 * * 1'
@@ -16,3 +16,6 @@ jobs:
       - name: Report advisories independently of PR checks
         continue-on-error: true
         run: cd frontend && npm audit --audit-level=high
+      - name: Check Node dependencies
+        continue-on-error: true
+        run: cd server && npm audit --audit-level=high

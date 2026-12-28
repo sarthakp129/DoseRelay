@@ -9,7 +9,7 @@ tests:
         values: '0 61 75 90 0 0 0 0'
       - series: 'doserelay_failed{job="doserelay",instance="a"}'
         values: '0 1 1 1 1 1 1 0'
-      - series: 'hikaricp_connections_pending{job="doserelay",instance="a"}'
+      - series: 'doserelay_pool_pending{job="doserelay",instance="a"}'
         values: '0 2 0 0 0 0 0 0'
     alert_rule_test:
       - eval_time: 45s

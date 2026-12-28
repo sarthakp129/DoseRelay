@@ -2,6 +2,7 @@ variable "certificate_arn" {
   description = "Existing ACM certificate matching an authorized demo hostname"
   type        = string
 }
+variable "session_secret_arn" { type = string }
 variable "staff_password_secret_arn" { type = string }
 variable "operator_password_secret_arn" { type = string }
 variable "demo_password_secret_arn" {
@@ -63,7 +64,7 @@ variable "enable_services" {
 locals {
   tasks = toset(["api", "worker", "migrate"])
   secrets = {
-    api    = [{ name = "DB_PASSWORD", valueFrom = var.runtime_secret_arns.api }]
+    api    = [{ name = "DB_PASSWORD", valueFrom = var.runtime_secret_arns.api }, { name = "SESSION_SECRET", valueFrom = var.session_secret_arn }]
     worker = [{ name = "DB_PASSWORD", valueFrom = var.runtime_secret_arns.worker }]
     migrate = [
       { name = "DB_PASSWORD", valueFrom = "${local.db_secret}:password::" },
@@ -125,17 +126,17 @@ resource "aws_ecs_task_definition" "app" {
     name         = each.key
     image        = "${aws_ecr_repository.app.repository_url}@${var.image_digest}"
     essential    = true
-    user         = "10001:10001"
+    user         = "1000:1000"
+    command      = ["node", "dist/${each.key == "api" ? "server" : each.key}.js"]
     portMappings = each.key == "api" ? [{ containerPort = 8090 }] : []
     environment = [
-      { name = "SPRING_PROFILES_ACTIVE", value = each.key == "migrate" ? "migrate,demo" : each.key },
+      { name = "APP_ROLE", value = each.key },
       { name = "SERVER_ADDRESS", value = "0.0.0.0" },
-      { name = "SWEEP_HEARTBEAT_LOG", value = tostring(each.key == "worker") },
-      { name = "SERVER_FORWARD_HEADERS_STRATEGY", value = "native" },
-      { name = "SERVER_SERVLET_SESSION_COOKIE_SECURE", value = "true" },
-      { name = "SPRING_DATASOURCE_URL", value = "jdbc:postgresql://${aws_db_instance.demo.endpoint}/doserelay?sslmode=verify-full&sslrootcert=/app/rds.pem" },
-      { name = "QUEUE_URL", value = aws_sqs_queue.notifications.url },
-      { name = "LOGGING_STRUCTURED_FORMAT_CONSOLE", value = "ecs" }
+      { name = "SECURE_COOKIES", value = "true" },
+      { name = "PGHOST", value = aws_db_instance.demo.address },
+      { name = "PGPORT", value = tostring(aws_db_instance.demo.port) },
+      { name = "RDS_CA", value = "/app/rds.pem" },
+      { name = "QUEUE_URL", value = aws_sqs_queue.notifications.url }
     ]
     secrets = local.secrets[each.key]
     logConfiguration = {

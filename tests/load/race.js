@@ -24,7 +24,7 @@ const waiting = new Counter('waiting')
 export const options = {
   scenarios: { race:{executor:'per-vu-iterations',vus:n,iterations:1,maxDuration:'6m'} },
   summaryTrendStats:['avg','med','p(95)','p(99)','max'],
-  thresholds:{ checks:['rate==1'], confirmed:['count=='+(n===100?1:100)],waiting:['count=='+(n===100?99:400)],http_req_failed:['rate==0'] }
+  thresholds:{ checks:['rate==1'], confirmed:['count=='+(n<=100?1:100)],waiting:['count=='+(n-(n<=100?1:100))],http_req_failed:['rate==0'] }
 }
 // Stop this iteration on a missing prerequisite. Do not send an invalid booking
 // or print tokens, cookies or response bodies in the diagnostic.
@@ -50,7 +50,7 @@ export default function (start) {
   const csrf=stage=>prerequisite(stage, http.get(base+'/csrf'), 200, 'token')
   const login=http.post(base+'/session',{username:'resident'+__VU,password:__ENV.DEMO_PASSWORD,_csrf:csrf('Login CSRF')})
   prerequisite('Login', login, 204)
-  const id=prerequisite('Drive search', http.get(base+'/drives?q='+(n===100?'Willow':'Lakeview')), 200, '0.id')
+  const id=prerequisite('Drive search', http.get(base+'/drives?q='+(n<=100?'Willow':'Lakeview')), 200, '0.id')
   const bytes=new Uint8Array(crypto.randomBytes(16))
   const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
   const key=hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.*)$/,'$1-$2-$3-$4-$5')

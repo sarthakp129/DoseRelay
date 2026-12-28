@@ -21,10 +21,13 @@ services:
   db:
     volumes: ["$PIN_DIR:/pin:ro"]
     entrypoint: [/pin/ld-linux-x86-64.so.2, --library-path, /pin, /pin/taskset, -c, "0-2", docker-entrypoint.sh, postgres]
-  api: &java
+  api: &node
     volumes: ["$PIN_DIR:/pin:ro"]
-    entrypoint: [/pin/ld-linux-x86-64.so.2, --library-path, /pin, /pin/taskset, -c, "0-2", /usr/bin/java, -XX:MaxRAMPercentage=65, -jar, /app/service.jar]
-  worker: *java
+    entrypoint: [/pin/ld-linux-x86-64.so.2, --library-path, /pin, /pin/taskset, -c, "0-2", /usr/local/bin/node]
+    command: ["dist/server.js"]
+  worker:
+    <<: *node
+    command: ["dist/worker.js"]
 YAML
 export COMPOSE_FILE="$PWD/docker-compose.yml:$out/affinity.yml"
 rc=0

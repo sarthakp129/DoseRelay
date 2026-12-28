@@ -14,3 +14,7 @@ frontend/test-results/
 *.tfplan
 *.pem
 infrastructure/terraform/backend.local.tf
+server/node_modules/
+server/dist/
+server/coverage/
+server/src/generated/
