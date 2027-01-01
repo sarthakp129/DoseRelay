@@ -12,7 +12,7 @@ The Java reference is preserved in backend/ and at commit 8f2b393.
   This uses the JavaScript client generator without downloading the native DDL
   engine. Schema changes use SQL exclusively.
 - Browser contracts. Build frontend and server, then run scripts/node-e2e.sh.
-  Run scripts/e2e.sh after a Java build to compare the identical journeys.
+  Run scripts/e2e.sh after a Java build to compare the shared journeys. The V10 administration journey is Express-only.
 - Upgrade exercise. With JDK 21, build backend using ./mvnw clean verify.
   Run scripts/node-test.sh upgrade. It creates a disposable PostgreSQL container
   on 15434, initializes Flyway V1–V8, runs the Node migrator twice, tests both
@@ -24,10 +24,14 @@ The Java reference is preserved in backend/ and at commit 8f2b393.
 Back up the database before cutover. Keep the original environment and
 credentials private. Stop the old API and worker. Do not mix versions.
 The new migrator takes an advisory transaction lock, compares Flyway filenames
-and checksums, and records SHA-256 digests for the shared SQL plus V9.
+and checksums, and records SHA-256 digests for the shared SQL plus V9 and V10.
 Unexpected history or an unknown accounts table aborts adoption. No schema
 push is used. V9 adds a session table. Users sign in again. Run scripts/setup.sh
-to generate SESSION_SECRET once for all replicas. Never point this demo's
+to generate SESSION_SECRET once for all replicas and ADMIN_PASSWORD for the migration.
+V10 preserves clinic IDs, drive IDs, appointment history and existing account hashes.
+It provisions admin on new and upgraded demos and marks the original seed accounts for rotation.
+Do not run the legacy Java app on a V10 volume. It cannot enforce the new access controls.
+Use the original snapshot for a Java rollback. Never point this demo's
 role provisioning at a shared cluster.
 
 If the upgrade fails, keep writers stopped. Check the migration logs and

@@ -4,6 +4,22 @@ The local synthetic demo supports booking, cancellation, FIFO offers, expiry,
 check-in and inbox delivery. Current focus is understanding failed requests in
 the 500-resident experiment. The AWS lab remains optional and undeployed.
 
+## Four-role portal • e6aac36
+
+The Node application now provisions a separate admin, supports synthetic resident signup, hospital onboarding, staff assignment, account suspension and a searchable admin history. Follow the four-role exercise in README. Run scripts/setup.sh to generate ADMIN_PASSWORD before upgrading an existing demo. Read MIGRATION.md before changing volumes.
+
+Local checks on the implementation working tree committed as e6aac36, using Java 21, Node 24, Docker PostgreSQL 17 and system Chromium:
+
+- Server npm ci --ignore-scripts, build with the restricted-network option from MIGRATION.md, npm run check and scripts/node-test.sh passed. All 19 tests passed on a fresh cluster, including concurrent booking, publish versus deactivation, restricted worker grants, duplicate registration and stale staff sessions. Integrity SQL passed.
+- scripts/node-test.sh upgrade passed 18 tests and the Flyway recheck before the additional worker-grant test was added. The migration also ran twice on a fresh cluster.
+- Frontend npm ci, npm run check (two tests), npm run build and CHROMIUM_PATH=/usr/bin/chromium scripts/node-e2e.sh passed. All 12 browser journeys passed, including mobile onboarding through booking and an axe check of the admin directory.
+- The Java reference passed backend ./mvnw -o clean verify (16 tests) after selecting JDK 21. scripts/e2e.sh passed all 11 original journeys. The new Node-only journey is excluded for the Java reference.
+- Terraform fmt -check and validate passed in infrastructure/terraform with installed providers. Compose configuration validated. No AWS deployment or new k6 measurements.
+
+The 500-request integration test initially hit the three-second pool checkout limit. Combining database calls alone did not resolve it. One jittered retry now handles the initial writer queue timeout before any SQL. A second checkout timeout returns 503. The timeout and concurrency assertions are unchanged. The driver currently identifies this condition by message text. Additional waiting can increase tail latency.
+
+Next measure retry frequency and latency under the same controlled load with hot and independent drives. Check the hosted verification for this branch separately. The older migration notes below are historical. PR 10 merged at 05dd919.
+
 ## Tested milestones
 
 Each row records the code revision tested locally before the documentation
