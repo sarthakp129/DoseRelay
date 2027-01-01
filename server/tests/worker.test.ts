@@ -107,3 +107,20 @@ test("worker only removes keys older than seven days", async () => {
   expect((await db.query("SELECT prune_request_keys() n")).rows[0].n).toBe(1);
   expect((await db.query("SELECT prune_request_keys() n")).rows[0].n).toBe(0);
 });
+
+test("the worker cannot provision staff, register users or inspect administration history", async () => {
+  const {
+    rows: [rights],
+  } = await db.query(`
+    SELECT has_function_privilege('create_member(uuid,text,text,uuid)','EXECUTE') AS provision,
+           has_function_privilege('revise_member(uuid,uuid,boolean,uuid)','EXECUTE') AS revise,
+           has_table_privilege('admin_history','SELECT') AS history,
+           has_any_column_privilege('clinics','UPDATE') AS edit
+  `);
+  expect(rights).toEqual({
+    provision: false,
+    revise: false,
+    history: false,
+    edit: false,
+  });
+});

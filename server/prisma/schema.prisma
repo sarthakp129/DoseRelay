@@ -12,6 +12,8 @@ model Account {
   login String @unique
   password_hash String
   role String
+  active Boolean
+  revision Int
   clinic String? @map("clinic_id") @db.Uuid
   @@map("accounts")
 }

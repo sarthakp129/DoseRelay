@@ -1,4 +1,6 @@
 import { HashRouter, useLocation, useNavigate } from "react-router";
+import { Hospitals } from "./Hospitals";
+import { Admin } from "./Admin";
 import { CreateDrive } from "./CreateDrive";
 import { StaffSummary } from "./StaffSummary";
 import { useEffect, useRef, useState } from "react";
@@ -50,11 +52,14 @@ function App() {
   const pending = useRef(false);
   const staff = user?.role === "STAFF";
   const operator = user?.role === "OPERATOR";
-  const tabs = operator
-    ? ["Operations"]
-    : staff
-      ? ["My drives", "Create drive"]
-      : ["Find a drive", "Appointments", "Inbox"];
+  const admin = user?.role === "ADMIN";
+  const tabs = admin
+    ? ["Hospitals", "Accounts", "Activity"]
+    : operator
+      ? ["Operations"]
+      : staff
+        ? ["My drives", "Create drive"]
+        : ["Find a drive", "Hospitals", "Appointments", "Inbox"];
 
   const tab = tabs.find((t) => pathFor(t) === pathname) ?? tabs[0];
 
@@ -86,7 +91,10 @@ function App() {
     mp = mailPages,
   ) {
     if (!u) return;
-    if (u.role === "OPERATOR") setMetrics(await api("/ops/summary"));
+    if (u.role === "ADMIN") {
+      setMetrics(await api("/admin/summary"));
+      setRefresh((n) => n + 1);
+    } else if (u.role === "OPERATOR") setMetrics(await api("/ops/summary"));
     else {
       const params = new URLSearchParams(q);
       if (dp.length) params.set("cursor", dp[dp.length - 1]);
@@ -108,6 +116,7 @@ function App() {
           ),
         );
         setMailPages(mp);
+        setRefresh((n) => n + 1);
       } else if (id) setRefresh((n) => n + 1);
     }
   }
@@ -255,6 +264,22 @@ function App() {
                 </button>
               </article>
             )}
+            {admin && (
+              <div className="admin-summary">
+                <small>PLATFORM ADMINISTRATION</small>
+                <dl>
+                  {Object.entries(metrics).map(([label, total]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>{total.toLocaleString("en-IN")}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p>
+                  Active hospitals and accounts · Current appointment states
+                </p>
+              </div>
+            )}
             <PortalTabs tabs={tabs} active={tab} select={setTab} />
             <div
               id="portal-panel"
@@ -272,6 +297,35 @@ function App() {
                   Refresh
                 </button>
               </div>
+              {admin && (
+                <Admin
+                  key={tab}
+                  tab={tab}
+                  busy={busy}
+                  refresh={refresh}
+                  run={run}
+                  reload={() => load()}
+                  expire={() => setUser(undefined)}
+                />
+              )}
+              {user.role === "RESIDENT" && tab === "Hospitals" && (
+                <Hospitals
+                  busy={busy}
+                  refresh={refresh}
+                  view={(h) =>
+                    void run(async () => {
+                      const q = new URLSearchParams({
+                        clinicId: h.id,
+                        q: h.name,
+                      }).toString();
+                      await load(user, q, "", []);
+                      select("");
+                      setQuery(q);
+                      setTab("Find a drive");
+                    })
+                  }
+                />
+              )}
               {tab === "Operations" && (
                 <>
                   <div className="grid sm:grid-cols-3 gap-4">
@@ -319,7 +373,7 @@ function App() {
                       <input
                         name="q"
                         aria-label="Clinic or district"
-                        placeholder="Centre, district or location"
+                        placeholder="Centre, district, location or PIN code"
                         defaultValue={new URLSearchParams(query).get("q") ?? ""}
                       />
                       <input
@@ -353,7 +407,9 @@ function App() {
                           <p>
                             <MapPin size={16} />
                             {d.location} · {d.district}
+                            {d.pin && " · " + d.pin}
                           </p>
+                          {d.address && <p>{d.address}</p>}
                           <p>
                             <CalendarDays size={16} />
                             {date(d.starts_at)}
@@ -375,6 +431,8 @@ function App() {
                                 >
                                   Manage
                                 </button>
+                              ) : d.active === false ? (
+                                <span>Hospital inactive</span>
                               ) : (
                                 <button
                                   disabled={busy}

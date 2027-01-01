@@ -9,6 +9,7 @@ const search = z.object({
     (v) => (v === "" ? undefined : v),
     z.iso.date().optional(),
   ),
+  clinicId: uuid.optional(),
   cursor: uuid.optional(),
   size: z.coerce.number().int().min(1).max(100).default(100),
 });
@@ -17,7 +18,7 @@ export async function list(
   user: Account,
   query: unknown,
 ) {
-  const { q, date, cursor, size } = search.parse(query);
+  const { q, date, cursor, size, clinicId } = search.parse(query);
   const { id, role, clinic } = user;
   const params = {
     clinics: [q, cursor, cursor],
@@ -33,6 +34,7 @@ export async function list(
       role,
       clinic,
       role,
+      clinicId,
     ],
     inbox: [id, cursor, cursor, id],
   };
@@ -53,9 +55,18 @@ export async function create(user: Account, data: unknown) {
     })
     .parse(data);
   if (opens >= cutoff || cutoff > start) throw new Problem(422);
-  return (
-    await db.query(sql.create, [user.clinic, capacity, opens, cutoff, start])
-  ).rows[0];
+  const {
+    rows: [drive],
+  } = await db.query(sql.create, [
+    user.clinic,
+    capacity,
+    opens,
+    cutoff,
+    start,
+    user.id,
+  ]);
+  if (!drive) throw new Problem(409);
+  return drive;
 }
 export async function summary(user: Account, drive: string, query: unknown) {
   const { size, cursor, ref } = z

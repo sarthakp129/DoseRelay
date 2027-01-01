@@ -7,12 +7,14 @@ import { PrismaClient } from "./generated/client.js";
 import bcrypt from "bcrypt";
 import { z } from "zod";
 import { db, Problem, log } from "./db.js";
+import { register } from "./administration.js";
 import { limit } from "./sql.js";
 import type { Account } from "./allocation.js";
 
 declare module "express-session" {
   interface SessionData {
     account?: string;
+    revision?: number;
   }
 }
 declare module "express-serve-static-core" {
@@ -45,8 +47,8 @@ async function authenticate(
     password,
     user?.password_hash ?? (await dummy),
   );
-  if (!user || !valid) throw new Problem(401);
-  return user.id;
+  if (!user?.active || !valid) throw new Problem(401);
+  return { id: user.id, revision: user.revision };
 }
 
 export function secure(app: Express) {
@@ -77,9 +79,15 @@ export function secure(app: Express) {
     res.json({ token: csrf.generateToken(req) }),
   );
   app.use(csrf.csrfSynchronisedProtection);
+  app.post(root + "/residents", async (req, res) => {
+    if (req.session.account) throw new Problem(403);
+    res
+      .status(201)
+      .json(await register(req.body, req.socket.remoteAddress ?? "unknown"));
+  });
   app.post(root + "/session", async (req, res) => {
     const { username, password } = credentials.parse(req.body);
-    const id = await authenticate(
+    const { id, revision } = await authenticate(
       username,
       password,
       req.socket.remoteAddress ?? "unknown",
@@ -88,6 +96,7 @@ export function secure(app: Express) {
       req.session.regenerate((e) => (e ? reject(e) : resolve())),
     );
     req.session.account = id;
+    req.session.revision = revision;
     await new Promise<void>((resolve, reject) =>
       req.session.save((e) => (e ? reject(e) : resolve())),
     );
@@ -100,25 +109,36 @@ export function secure(app: Express) {
   );
   app.use(async (req, _res, next) => {
     let id = req.session.account;
+    let revision = req.session.revision;
     const basic = req.get("authorization");
     if (req.path === root + "/ops/prometheus" && basic?.startsWith("Basic ")) {
       const [user, ...rest] = Buffer.from(basic.slice(6), "base64")
         .toString()
         .split(":");
       if (user !== "operator") throw new Problem(401);
-      id = await authenticate(
+      const scrape = await authenticate(
         user,
         rest.join(":"),
         req.socket.remoteAddress ?? "unknown",
         true,
       );
+      id = scrape.id;
+      revision = scrape.revision;
     }
     if (!id) throw new Problem(401);
+    if (revision === undefined) {
+      delete req.session.account;
+      throw new Problem(401);
+    }
     const account = await prisma.account.findUnique({
-      where: { id },
+      where: { id, active: true, revision },
       select: { id: true, login: true, role: true, clinic: true },
     });
-    if (!account) throw new Problem(401);
+    if (!account) {
+      delete req.session.account;
+      delete req.session.revision;
+      throw new Problem(401);
+    }
     req.account = account;
     next();
   });

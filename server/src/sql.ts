@@ -1,28 +1,30 @@
 export const clinics = `
-SELECT id,name,district,location FROM clinics
-WHERE concat_ws(' ',name,district,location) ILIKE '%'||$1||'%'
+SELECT id,name,district,location,code,pin,address,region,kind FROM clinics
+WHERE active AND concat_ws(' ',name,district,location,code,pin,region) ILIKE '%'||$1||'%'
 AND ($2::uuid IS NULL OR (name,id)>(SELECT name,id FROM clinics WHERE id=$3))
 ORDER BY name,id LIMIT $4`;
 
 export const drives = `
-SELECT d.*, c.name,c.location,c.district, d.capacity-count(e.id) remaining,
+SELECT d.*, c.name,c.location,c.district,c.code,c.pin,c.region,c.address,c.active, d.capacity-count(e.id) remaining,
 d.published_at IS NOT NULL AND clock_timestamp()>=opens_at AND clock_timestamp()<cutoff_at AS open
 FROM vaccination_drives d JOIN clinics c ON c.id=d.clinic_id
 LEFT JOIN appointment_entries e ON e.drive_id=d.id AND e.state IN ('CHECKED_IN','OFFERED','CONFIRMED')
-WHERE (($1='STAFF' AND d.clinic_id=$2) OR ($3='RESIDENT' AND d.published_at IS NOT NULL AND starts_at>now()))
-AND concat_ws(' ',name,district,location) ILIKE '%'||$4||'%'
+WHERE (($1='STAFF' AND d.clinic_id=$2) OR ($3='RESIDENT' AND c.active AND d.published_at IS NOT NULL AND starts_at>now()))
+AND concat_ws(' ',name,district,location,code,pin,region) ILIKE '%'||$4||'%'
 AND ($5::date IS NULL OR (starts_at AT TIME ZONE 'Asia/Kolkata')::date=$6)
 AND ($7::uuid IS NULL OR (d.starts_at,d.id)<(SELECT starts_at,id FROM vaccination_drives
  WHERE id=$8 AND (($9='STAFF' AND clinic_id=$10) OR ($11='RESIDENT' AND published_at IS NOT NULL AND starts_at>now()))))
-GROUP BY d.id,c.id ORDER BY d.starts_at DESC,d.id DESC LIMIT $12`;
+AND ($12::uuid IS NULL OR d.clinic_id=$12)
+GROUP BY d.id,c.id ORDER BY d.starts_at DESC,d.id DESC LIMIT $13`;
 
 export const create = `
 INSERT INTO vaccination_drives(clinic_id,capacity,opens_at,cutoff_at,starts_at)
-VALUES ($1,$2,$3,$4,$5) RETURNING id`;
+SELECT id,$2,$3,$4,$5 FROM clinics WHERE id=$1 AND active AND lock_member($6,$1) FOR SHARE RETURNING id`;
 
 export const publish = `
 UPDATE vaccination_drives SET published_at=clock_timestamp()
-WHERE id=$1 AND clinic_id=$2 AND published_at IS NULL AND cutoff_at>clock_timestamp()`;
+WHERE id=$1 AND clinic_id=$2 AND published_at IS NULL AND cutoff_at>clock_timestamp()
+AND lock_member($3,$2) AND EXISTS(SELECT FROM clinics WHERE id=$2 AND active FOR SHARE)`;
 
 export const page = `
 WITH ranked AS (
@@ -81,14 +83,22 @@ export const claim = `
 INSERT INTO idempotency_requests(resident_id,request_key,drive_id)
 VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`;
 
+// Set the audit actor only after reconciliation. Consume the new entry via
+// RETURNING so its original replay result is saved in the same round trip.
 export const allocate = `
-INSERT INTO appointment_entries(resident_id,drive_id,state)
-SELECT $1,id,$2 FROM vaccination_drives WHERE id=$3 AND opens_at<=clock_timestamp()
-  AND cutoff_at>clock_timestamp() RETURNING id`;
+WITH booking AS (
+  INSERT INTO appointment_entries(resident_id,drive_id,state)
+  SELECT set_config('app.actor',$1::uuid::text,true)::uuid,id,$2
+  FROM vaccination_drives WHERE id=$3 AND opens_at<=clock_timestamp()
+    AND cutoff_at>clock_timestamp() AND lock_member($1,NULL)
+  RETURNING id,resident_id,state
+)
+UPDATE idempotency_requests r SET entry_id=b.id,outcome=b.state FROM booking b
+WHERE r.resident_id=b.resident_id AND r.request_key=$4 RETURNING b.id`;
 
 export const scope = `
 SELECT d.id FROM appointment_entries e JOIN vaccination_drives d ON d.id=e.drive_id
-WHERE e.id=$1 AND (($2 AND d.clinic_id=$3) OR (NOT $4 AND e.resident_id=$5))`;
+WHERE e.id=$1 AND (($2 AND d.clinic_id=$3 AND lock_member($5,$3)) OR (NOT $4 AND e.resident_id=$5))`;
 
 export const change = `
 UPDATE appointment_entries e SET state=$1, expires_at=NULL FROM vaccination_drives d

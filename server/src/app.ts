@@ -7,6 +7,7 @@ import { db, Problem, log, code } from "./db.js";
 import { secure, allow } from "./auth.js";
 import { book, change } from "./allocation.js";
 import * as sql from "./sql.js";
+import * as admin from "./administration.js";
 import * as directory from "./directory.js";
 import { uuid } from "./directory.js";
 import { observe, scrape } from "./metrics.js";
@@ -56,6 +57,47 @@ export const store = secure(app);
 const staff = allow("STAFF"),
   resident = allow("RESIDENT"),
   operator = allow("OPERATOR");
+const manage = express.Router();
+manage.use(allow("ADMIN"));
+manage.get("/summary", async (_req, res) => res.json(await admin.overview()));
+for (const name of ["hospitals", "accounts", "history"] as const)
+  manage.get("/" + name, async (req, res) =>
+    res.json(await admin.page(name, req.query)),
+  );
+manage.post("/hospitals", async (req, res) =>
+  res
+    .status(201)
+    .json(await admin.saveHospital(req.account.id, null, req.body)),
+);
+manage.put("/hospitals/:id", async (req, res) =>
+  res.json(
+    await admin.saveHospital(
+      req.account.id,
+      uuid.parse(req.params.id),
+      req.body,
+    ),
+  ),
+);
+manage.patch("/hospitals/:id/status", async (req, res) => {
+  await admin.setHospitalStatus(
+    req.account.id,
+    uuid.parse(req.params.id),
+    req.body,
+  );
+  res.sendStatus(204);
+});
+manage.post("/staff", async (req, res) =>
+  res.status(201).json(await admin.addStaff(req.account.id, req.body)),
+);
+manage.patch("/accounts/:id", async (req, res) => {
+  await admin.changeAccount(
+    req.account.id,
+    uuid.parse(req.params.id),
+    req.body,
+  );
+  res.sendStatus(204);
+});
+app.use(root + "/admin", manage);
 app.get(root + "/me", (req, res) => res.json(req.account));
 for (const name of ["clinics", "drives", "inbox"] as const) {
   app.get(
@@ -77,6 +119,7 @@ app.post(root + "/drives/:id/publish", staff, async (req, res) => {
       await db.query(sql.publish, [
         uuid.parse(req.params.id),
         req.account.clinic,
+        req.account.id,
       ])
     ).rowCount
   )

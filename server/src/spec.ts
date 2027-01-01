@@ -13,10 +13,30 @@ function route(
     ? ["X-CSRF-TOKEN", ...(path === "/entries" ? ["Idempotency-Key"] : [])]
     : [];
   const keys = Object.keys(fields);
+  const schema =
+    path === "/admin/accounts/{id}"
+      ? {
+          oneOf: ["active", "code"].map((key) => ({
+            type: "object",
+            additionalProperties: false,
+            required: [key],
+            properties: { [key]: { type: fields[key] } },
+          })),
+        }
+      : {
+          type: "object",
+          required: keys,
+          properties: Object.fromEntries(
+            keys.map((k) => [k, { type: fields[k] }]),
+          ),
+        };
   const operation = {
     summary,
     security:
-      login || path === "/csrf" || path.startsWith("/ops/health")
+      login ||
+      path === "/residents" ||
+      path === "/csrf" ||
+      path.startsWith("/ops/health")
         ? []
         : [{ session: [] }],
     parameters: [
@@ -45,13 +65,7 @@ function route(
               [login
                 ? "application/x-www-form-urlencoded"
                 : "application/json"]: {
-                schema: {
-                  type: "object",
-                  required: keys,
-                  properties: Object.fromEntries(
-                    keys.map((k) => [k, { type: fields[k] }]),
-                  ),
-                },
+                schema,
               },
             },
           },
@@ -68,6 +82,48 @@ route("post", "/session", "Sign in using a fresh CSRF token", 204, {
   username: "string",
   password: "string",
 });
+const credentials = { username: "string", password: "string" };
+const hospital = {
+  name: "string",
+  region: "string",
+  district: "string",
+  location: "string",
+  address: "string",
+  pin: "string",
+  kind: "string",
+};
+route(
+  "post",
+  "/residents",
+  "Register a synthetic resident as a guest",
+  201,
+  credentials,
+);
+for (const page of ["summary", "accounts", "hospitals", "history"])
+  route("get", "/admin/" + page, "Admin only · " + page);
+route("post", "/admin/hospitals", "Register hospital", 201, {
+  ...hospital,
+  code: "string",
+});
+route("put", "/admin/hospitals/{id}", "Edit hospital details", 200, hospital);
+route(
+  "patch",
+  "/admin/hospitals/{id}/status",
+  "Activate or deactivate hospital",
+  204,
+  { active: "boolean" },
+);
+route("post", "/admin/staff", "Create staff at active hospital", 201, {
+  ...credentials,
+  code: "string",
+});
+route(
+  "patch",
+  "/admin/accounts/{id}",
+  "Set access or assign staff by hospital code",
+  204,
+  { active: "boolean", code: "string" },
+);
 route("delete", "/session", "Sign out", 204);
 for (const [path, label] of Object.entries({
   "/csrf": "Get a CSRF token",
