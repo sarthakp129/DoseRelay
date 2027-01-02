@@ -4,6 +4,7 @@ variable "certificate_arn" {
 }
 variable "session_secret_arn" { type = string }
 variable "staff_password_secret_arn" { type = string }
+variable "admin_password_secret_arn" { type = string }
 variable "operator_password_secret_arn" { type = string }
 variable "demo_password_secret_arn" {
   description = "Existing Secrets Manager ARN for the synthetic demo password"
@@ -71,6 +72,7 @@ locals {
       { name = "API_DB_PASSWORD", valueFrom = var.runtime_secret_arns.api },
       { name = "WORKER_DB_PASSWORD", valueFrom = var.runtime_secret_arns.worker },
       { name = "STAFF_PASSWORD", valueFrom = var.staff_password_secret_arn },
+      { name = "ADMIN_PASSWORD", valueFrom = var.admin_password_secret_arn },
       { name = "OPERATOR_PASSWORD", valueFrom = var.operator_password_secret_arn },
       { name = "DEMO_PASSWORD", valueFrom = var.demo_password_secret_arn }
     ]

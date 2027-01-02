@@ -4,6 +4,7 @@ import {
   transaction,
   Problem,
   writers,
+  WriterQueueTimeout,
   seconds,
   code,
   type Client,
@@ -61,15 +62,10 @@ async function allocate(
     return { id: prior.entry_id, state: prior.outcome };
   }
   const state = (await reconcile(c, drive)) > 0 ? "CONFIRMED" : "WAITING";
-  await actor(c, resident);
   const {
     rows: [entry],
-  } = await c.query(sql.allocate, [resident, state, drive]);
+  } = await c.query(sql.allocate, [resident, state, drive, key]);
   if (!entry) throw new Problem(422);
-  await c.query(
-    "UPDATE idempotency_requests SET entry_id=$1,outcome=$2 WHERE resident_id=$3 AND request_key=$4",
-    [entry.id, state, resident, key],
-  );
   return { id: entry.id, state };
 }
 export async function book(resident: string, drive: string, key: string) {
@@ -85,11 +81,11 @@ export async function book(resident: string, drive: string, key: string) {
         result = entry.state;
         return entry;
       } catch (e) {
-        if (
-          attempt >= 3 ||
-          !["55P03", "40P01", "40001"].includes(code(e) ?? "")
-        )
-          throw e;
+        const retry =
+          e instanceof WriterQueueTimeout
+            ? attempt === 1
+            : ["55P03", "40P01", "40001"].includes(code(e) ?? "");
+        if (attempt >= 3 || !retry) throw e;
         await sleep(40 + Math.random() * 100 * 2 ** attempt);
       }
     }

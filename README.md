@@ -63,7 +63,7 @@ Sign in as **resident1** with the value of DEMO_PASSWORD in your local .env.
 Open a private window for **resident2**. Never share the file.
 
 The setup script creates a private ignored .env file. Use DEMO_PASSWORD for residents,
-STAFF_PASSWORD for staff and OPERATOR_PASSWORD for the operator and Prometheus. Keep it local. Existing values are preserved.
+STAFF_PASSWORD for seeded staff, ADMIN_PASSWORD for admin and OPERATOR_PASSWORD for the operator and Prometheus. Keep it local. Existing values are preserved.
 The one-shot migrate service applies the versioned SQL, provisions separate API and worker
 database logins and seeds an empty accounts table. Use a dedicated PostgreSQL cluster.
 The migration container should exit with code 0. Password changes do not
@@ -74,13 +74,25 @@ rotate existing accounts, and restarting does not recreate consumed appointments
 | resident1 | Book the one-seat Willow drive |
 | resident2 through resident500 | Join the same drive's queue from another browser profile |
 | staff1 or staff2 | Create a drive in IST, publish it, manage entries and check in after start |
+| admin | Register hospitals, assign staff, manage access and review administrative activity |
 | operator | Inspect delivery backlog, recovered seats and health |
 
 Cancel the first booking, refresh the second resident's appointments and accept
 or decline the reservation. Check Inbox. Offers default to 300 seconds. Set
 OFFER_SECONDS in .env before startup for a shorter demo. Existing deadlines stay fixed.
 Staff1 belongs to Willow and staff2 to Lakeview. Drive search matches centre,
-district and location. A date filter uses India time.
+district, location, hospital code, state and PIN. A date filter uses India time.
+
+### Run the four-role demo
+
+1. On an older checkout rerun `scripts/setup.sh` to generate the missing admin secret. For existing volumes follow [the upgrade instructions](MIGRATION.md) before restarting. Keep the local .env private.
+2. Sign in as **admin** with ADMIN_PASSWORD. Under **Hospitals → Add hospital** enter a fictional centre with a permanent code such as MAPLE-01. Choose **Add staff** on that hospital and create a synthetic login with a new password.
+3. Sign out, use the new staff account, create a drive with an open booking window in IST, then publish. The server uses the staff member’s assigned hospital.
+4. Sign out, select **Register as a resident**, create a unique demo login and sign in. Open **Hospitals**, search by PIN and choose **View drives**. Book the new drive.
+5. Check **Accounts** and **Activity** as admin. Access changes and reassignment end previous sessions. Upcoming published drives block hospital deactivation. An upcoming active appointment blocks resident suspension. Historical records are kept.
+6. The **operator** can review operational metrics. Admin and operator have separate permissions.
+
+Use invented aliases and unique demo-only passwords. Registration does not verify identity or implement password recovery. Admins provision staff directly in this local exercise. A public deployment would require a secure invitation and recovery process.
 
 ## Verification and monitoring
 
@@ -112,8 +124,8 @@ database. Only use the additional -v option when intentionally deleting local da
 
 ## Security and upgrades
 
-Setup generates distinct credentials for role groups. Residents still share a
-demo password and both staff share another. Keep the demo private. BCrypt,
+Setup generates distinct credentials for role groups. Seeded residents share a
+demo password and the two seeded staff share another. New accounts have individual hashes. Keep the demo private. BCrypt,
 CSRF, PostgreSQL sessions, role and clinic checks, separate database users, CSP and
 nosniff are enabled. Helmet enables HSTS in secure-cookie mode. The AWS target uses
 native proxy handling behind an ALB-only security group. Never expose it directly.
@@ -125,8 +137,8 @@ There is no WAF, automatic rotation or general per-user write quota.
 Existing shared-password demo volumes require explicit rotation. Run scripts/setup.sh,
 rebuild the images, stop API and worker traffic, then run
 `ROTATE_DEMO_CREDENTIALS=true docker compose --profile app run --rm migrate`
-only on your dedicated synthetic database. This replaces all account passwords
-with the three configured values and invalidates all sessions. Restart the stack
+only on your dedicated synthetic database. This resets only the seeded demo accounts
+using four role-specific values and invalidates all sessions. Restart the stack
 without the flag. Database bootstrap uses POSTGRES_PASSWORD. Node processes
 receive DB_PASSWORD for their individual role.
 
@@ -134,7 +146,7 @@ receive DB_PASSWORD for their individual role.
 
 Run `npm run check` from frontend for formatting, ESLint and component tests.
 The end-to-end suite checks keyboard-accessible roles, check-in and automatic
-axe scans of sign-in and resident discovery. Keep ports 15433, 15173, 18090
+axe scans of sign-in, resident discovery and the admin hospital list. Keep ports 15433, 15173, 18090
 and 18091 reserved during the entire run, including its database restart.
 Staff can search by the short DR- reference. Verify the full UUID before
 check-in if there is more than one match.

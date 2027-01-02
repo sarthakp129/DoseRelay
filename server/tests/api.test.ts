@@ -1,8 +1,8 @@
-import { afterAll, expect, test } from "vitest";
+import { afterAll, expect, test, vi } from "vitest";
 import request from "supertest";
 import { app, store } from "../src/app.js";
 import { prisma } from "../src/auth.js";
-import { close, db } from "../src/db.js";
+import { close, db, writers } from "../src/db.js";
 import { book, change } from "../src/allocation.js";
 import { summary, list } from "../src/directory.js";
 import pg from "pg";
@@ -265,4 +265,277 @@ test("inbox cursor resolves timestamp ties and never returns foreign messages", 
     100 + rest.items.length,
   );
   expect((await list("inbox", a, { cursor: page.next })).items).toEqual([]);
+});
+
+const adminPath = "/api/v1/admin";
+const clinicForm = {
+  code: "ELM-001",
+  name: "Elm Demo",
+  district: "Demo",
+  location: "Town",
+  region: "Punjab",
+  address: "Demo Street",
+  pin: "144411",
+  kind: "University",
+};
+const driveForm = {
+  capacity: 2,
+  opens: new Date(Date.now() - 60000).toISOString(),
+  cutoff: new Date(Date.now() + 3600000).toISOString(),
+  start: new Date(Date.now() + 7200000).toISOString(),
+};
+async function session(username: string, password: string) {
+  const client = request.agent(app);
+  const csrf = async () =>
+    (await client.get("/api/v1/csrf").expect(200)).body.token;
+  const beforeLogin = await csrf();
+  await client
+    .post("/api/v1/session")
+    .send({ username, password })
+    .set("X-CSRF-TOKEN", beforeLogin)
+    .expect(204);
+  return { client, headers: { "X-CSRF-TOKEN": await csrf() } };
+}
+async function adminSession() {
+  return session("admin", process.env.ADMIN_PASSWORD!);
+}
+
+test("guest signup accepts only resident credentials, canonicalizes aliases and rejects duplicate registrations", async () => {
+  const guest = request.agent(app);
+  const url = "/api/v1/residents";
+  const credentials = {
+    username: "Test_Account",
+    password: crypto.randomUUID(),
+  };
+  await guest.post(url).send(credentials).expect(403);
+  const csrf = (await guest.get("/api/v1/csrf")).body.token;
+  const send = (extra = {}) =>
+    guest
+      .post(url)
+      .send({ ...credentials, ...extra })
+      .set("X-CSRF-TOKEN", csrf);
+  for (const role of ["STAFF", "ADMIN", "OPERATOR"])
+    await send({ role }).expect(400);
+  await send({ clinic: staff.clinic }).expect(400);
+  await send({ password: "short" }).expect(400);
+  await send({ password: "é".repeat(40) }).expect(400);
+  const pair = await Promise.all([send(), send({ username: "test_account" })]);
+  expect(pair.map((r) => r.status).sort()).toEqual([201, 409]);
+  const { client, headers } = await session(
+    "test_account",
+    credentials.password,
+  );
+  const { body } = await client.get("/api/v1/me").expect(200);
+  expect(body).toMatchObject({ role: "RESIDENT", clinic: null });
+  expect(body.password_hash).toBeUndefined();
+  await client.post(url).set(headers).send(credentials).expect(403);
+  const {
+    rows: [record],
+  } = await db.query("SELECT password_hash FROM accounts WHERE id=$1", [
+    body.id,
+  ]);
+  expect(record.password_hash).toMatch(/^\$2[ab]\$12\$/);
+});
+test("admin routes reject other roles, protected identities, direct account creation and audit edits", async () => {
+  await request(app)
+    .get(adminPath + "/accounts")
+    .expect(401);
+  for (const [login, pw] of [
+    ["operator", process.env.OPERATOR_PASSWORD!],
+    ["staff1", process.env.STAFF_PASSWORD!],
+    ["resident1", process.env.DEMO_PASSWORD!],
+  ]) {
+    const { client, headers } = await session(login, pw);
+    await client.get(adminPath + "/accounts").expect(403);
+    await client
+      .post(adminPath + "/hospitals")
+      .set(headers)
+      .send(clinicForm)
+      .expect(403);
+    await client
+      .patch(adminPath + "/accounts/" + staff.id)
+      .set(headers)
+      .send({ active: false })
+      .expect(403);
+  }
+  const { client, headers } = await adminSession();
+  await client
+    .post(adminPath + "/hospitals")
+    .send(clinicForm)
+    .expect(403);
+  for (const path of ["/me/entries", "/ops/summary", "/drives"])
+    await client.get("/api/v1" + path).expect(403);
+  await client.post("/api/v1/drives").set(headers).send(driveForm).expect(403);
+  for (const { id } of (
+    await db.query("SELECT id FROM accounts WHERE role IN ('ADMIN','OPERATOR')")
+  ).rows)
+    await client
+      .patch(adminPath + "/accounts/" + id)
+      .set(headers)
+      .send({ active: false })
+      .expect(409);
+  await expect(
+    db.query("DELETE FROM admin_history WHERE false"),
+  ).rejects.toMatchObject({ code: "42501" });
+  await expect(
+    db.query("SELECT create_member($1,'badstaff','irrelevant',$2)", [
+      a.id,
+      staff.clinic,
+    ]),
+  ).rejects.toMatchObject({ code: "42501" });
+  const page = (await client.get(adminPath + "/accounts").expect(200)).body;
+  expect(page.items).toHaveLength(20);
+  expect(page.items[0]).not.toHaveProperty("password_hash");
+  const more = (
+    await client
+      .get(adminPath + "/accounts")
+      .query({ cursor: page.next })
+      .expect(200)
+  ).body;
+  expect(new Set([...page.items, ...more.items].map((x) => x.id)).size).toBe(
+    40,
+  );
+});
+test("hospital onboarding, staff access revocation, publication guard and audit are consistent", async () => {
+  const admin = await adminSession();
+  const create = () =>
+    admin.client
+      .post(adminPath + "/hospitals")
+      .set(admin.headers)
+      .send(clinicForm);
+  const { body: h } = await create().expect(201);
+  await create().expect(409);
+  const status = (active: boolean) =>
+    admin.client
+      .patch(adminPath + "/hospitals/" + h.id + "/status")
+      .set(admin.headers)
+      .send({ active });
+  const { code, ...info } = clinicForm;
+  await admin.client
+    .put(adminPath + "/hospitals/" + h.id)
+    .set(admin.headers)
+    .send({ ...info, name: "New Elm Demo" })
+    .expect(200);
+  const login = { username: "elm_staff", password: crypto.randomUUID(), code };
+  const add = () =>
+    admin.client
+      .post(adminPath + "/staff")
+      .set(admin.headers)
+      .send(login);
+  await status(false).expect(204);
+  await add().expect(422);
+  expect((await list("clinics", a, { q: code })).items).toHaveLength(0);
+  await status(true).expect(204);
+  const { body: person } = await add().expect(201);
+  const s = await session(login.username, login.password);
+  const make = () =>
+    s.client.post("/api/v1/drives").set(s.headers).send(driveForm);
+  const { body: draft } = await make().expect(201);
+  const publish = () =>
+    s.client.post("/api/v1/drives/" + draft.id + "/publish").set(s.headers);
+  await status(false).expect(204);
+  await make().expect(409);
+  await publish().expect(409);
+  await status(true).expect(204);
+  const [published, disabled] = await Promise.all([publish(), status(false)]);
+  expect([published.status, disabled.status].sort()).toEqual([204, 409]);
+  if (disabled.status === 204) {
+    await status(true).expect(204);
+    await publish().expect(204);
+  }
+  await status(false).expect(409);
+  expect((await list("drives", a, { q: code })).items[0].name).toBe(
+    "New Elm Demo",
+  );
+  const patch = (data: object) =>
+    admin.client
+      .patch(adminPath + "/accounts/" + person.id)
+      .set(admin.headers)
+      .send(data);
+  await patch({ role: "ADMIN" }).expect(400);
+  await patch({ active: false }).expect(204);
+  await s.client.get("/api/v1/me").expect(401);
+  await patch({ active: true }).expect(204);
+  await s.client.get("/api/v1/me").expect(401);
+  const restored = await session(login.username, login.password);
+  const other = (
+    await db.query("SELECT code FROM clinics WHERE id=$1", [staff.clinic])
+  ).rows[0].code;
+  await patch({ code: other }).expect(204);
+  await restored.client.get("/api/v1/me").expect(401);
+  const moved = await session(login.username, login.password);
+  await moved.client.get("/api/v1/drives/" + draft.id + "/summary").expect(404);
+  const history = (
+    await admin.client
+      .get(adminPath + "/history")
+      .query({ q: login.username })
+      .expect(200)
+  ).body.items;
+  expect(history.map((r: { action: string }) => r.action)).toEqual([
+    "Assigned staff",
+    "Enabled account",
+    "Disabled account",
+    "Created staff",
+  ]);
+  expect(JSON.stringify(history)).not.toContain(login.password);
+});
+test("residents cannot be stranded by disabling access and booking records retain the resident actor", async () => {
+  const admin = await adminSession();
+  const id = await drive();
+  // The burst fixture already has a place in other future drives.
+  const {
+    rows: [person],
+  } = await owner.query(
+    "INSERT INTO accounts(login,password_hash,role) VALUES ('isolated_guest','disabled','RESIDENT') RETURNING id,login,role,clinic_id clinic",
+  );
+  const booked = await book(person.id, id, crypto.randomUUID());
+  const {
+    rows: [audit],
+  } = await db.query(
+    "SELECT actor_id FROM appointment_history WHERE entry_id=$1",
+    [booked.id],
+  );
+  expect(audit.actor_id).toBe(person.id);
+  const patch = (active: boolean) =>
+    admin.client
+      .patch(adminPath + "/accounts/" + person.id)
+      .set(admin.headers)
+      .send({ active });
+  await patch(false).expect(409);
+  await change(person, booked.id, "cancel");
+  await patch(false).expect(204);
+  await expect(book(person.id, id, crypto.randomUUID())).rejects.toMatchObject({
+    status: 422,
+  });
+  await patch(true).expect(204);
+});
+
+test("writer admission retries one queued checkout only and never duplicates the entry", async () => {
+  const id = await drive();
+  const key = crypto.randomUUID();
+  const timeout = new Error("timeout exceeded when trying to connect");
+  const spy = vi.spyOn(writers, "connect");
+  try {
+    spy.mockRejectedValueOnce(timeout);
+    const result = await book(a.id, id, key);
+    expect(result.state).toBe("CONFIRMED");
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy
+      .mockClear()
+      .mockRejectedValueOnce(timeout)
+      .mockRejectedValueOnce(timeout);
+    await expect(book(b.id, id, crypto.randomUUID())).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(
+      (
+        await db.query("SELECT id FROM appointment_entries WHERE drive_id=$1", [
+          id,
+        ])
+      ).rows,
+    ).toEqual([{ id: result.id }]);
+  } finally {
+    spy.mockRestore();
+  }
 });

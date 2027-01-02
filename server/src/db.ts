@@ -9,6 +9,11 @@ export class Problem extends Error {
     super("Request failed");
   }
 }
+export class WriterQueueTimeout extends Problem {
+  constructor() {
+    super(503);
+  }
+}
 export const code = (error: unknown) => (error as { code?: string })?.code;
 export const role = z
   .enum(["api", "worker", "migrate"])
@@ -56,14 +61,25 @@ export async function transaction<T>(
 ) {
   const done = wait.startTimer({ pool: p === db ? "general" : "booking" });
   let broken = false;
-  const c = await p.connect().finally(() => done());
+  const c = await p
+    .connect()
+    .catch((e: unknown) => {
+      // pg-pool v3 emits this uncoded error for a queued checkout. No SQL has run.
+      if (
+        p === writers &&
+        role === "api" &&
+        e instanceof Error &&
+        e.message === "timeout exceeded when trying to connect"
+      )
+        throw new WriterQueueTimeout();
+      throw e;
+    })
+    .finally(() => done());
   try {
-    await c.query(
-      read
-        ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
-        : "BEGIN ISOLATION LEVEL READ COMMITTED",
-    );
-    await c.query("SET LOCAL lock_timeout='3s'");
+    const start = read
+      ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+      : "BEGIN ISOLATION LEVEL READ COMMITTED";
+    await c.query(start + "; SET LOCAL lock_timeout='3s'");
     const value = await fn(c);
     await c.query("COMMIT");
     return value;

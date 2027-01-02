@@ -36,7 +36,7 @@ async function migrate(c: Client) {
         .map((f) => ({ dir, f, version: Number(f.split("__")[0].slice(1)) })),
     )
     .sort((a, b) => a.version - b.version);
-  if (scripts.length < 9 || prior.length > scripts.length)
+  if (scripts.length < 10 || prior.length > scripts.length)
     throw Error("Incomplete migration set");
   for (const [i, { dir, f, version }] of scripts.entries()) {
     const sql = readFileSync(dir + "/" + f, "utf8");
@@ -70,12 +70,13 @@ async function provision(c: Client) {
     DEMO_PASSWORD: resident,
     STAFF_PASSWORD: staff,
     OPERATOR_PASSWORD: operator,
+    ADMIN_PASSWORD: admin,
     DB_PASSWORD: owner,
   } = process.env;
   const values = z
     .array(z.string().regex(/^[!-~]{16,64}$/))
-    .parse([resident, staff, operator]);
-  if (new Set([api, worker, owner, ...values]).size !== 6)
+    .parse([resident, staff, operator, admin]);
+  if (new Set([api, worker, owner, ...values]).size !== 7)
     throw Error("Secrets must be distinct");
   // Bind credentials as parameters, keeping cleartext out of the SQL statement.
   await c.query(`CREATE FUNCTION pg_temp.configure_login(r text,p text) RETURNS void LANGUAGE plpgsql AS $$
@@ -91,6 +92,13 @@ async function provision(c: Client) {
     ]);
   const existing = (await c.query("SELECT 1 FROM accounts LIMIT 1")).rowCount;
   const rotate = process.env.ROTATE_DEMO_CREDENTIALS === "true";
+  // Bootstrap on both fresh clusters and upgrades. Never promote an existing login.
+  if (!(await c.query("SELECT 1 FROM accounts WHERE role='ADMIN'")).rowCount) {
+    await c.query(
+      "INSERT INTO accounts(login,password_hash,role,seeded) VALUES ('admin',$1,'ADMIN',true)",
+      [await bcrypt.hash(values[3], 12)],
+    );
+  }
   if (existing && !rotate) {
     if (
       (
@@ -105,7 +113,7 @@ async function provision(c: Client) {
   const hashes = await Promise.all(values.map((v) => bcrypt.hash(v, 12)));
   if (existing) {
     await c.query(
-      "UPDATE accounts SET password_hash=CASE role WHEN 'RESIDENT' THEN $1 WHEN 'STAFF' THEN $2 ELSE $3 END",
+      "UPDATE accounts SET password_hash=CASE role WHEN 'RESIDENT' THEN $1 WHEN 'STAFF' THEN $2 WHEN 'OPERATOR' THEN $3 WHEN 'ADMIN' THEN $4 END WHERE seeded",
       hashes,
     );
     await c.query("DELETE FROM node_session; DELETE FROM spring_session");
@@ -122,7 +130,7 @@ async function provision(c: Client) {
       clinic,
     );
     await c.query(
-      "INSERT INTO accounts(login,password_hash,role,clinic_id) VALUES ($1,$2,'STAFF',$3)",
+      "INSERT INTO accounts(login,password_hash,role,clinic_id,seeded) VALUES ($1,$2,'STAFF',$3,true)",
       ["staff" + (i + 1), hashes[1], id],
     );
     await c.query(
@@ -131,11 +139,11 @@ async function provision(c: Client) {
     );
   }
   await c.query(
-    "INSERT INTO accounts(login,password_hash,role) SELECT 'resident'||i,$1,'RESIDENT' FROM generate_series(1,500) i",
+    "INSERT INTO accounts(login,password_hash,role,seeded) SELECT 'resident'||i,$1,'RESIDENT',true FROM generate_series(1,500) i",
     [hashes[0]],
   );
   await c.query(
-    "INSERT INTO accounts(login,password_hash,role) VALUES ('operator',$1,'OPERATOR')",
+    "INSERT INTO accounts(login,password_hash,role,seeded) VALUES ('operator',$1,'OPERATOR',true)",
     [hashes[2]],
   );
 }

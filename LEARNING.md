@@ -277,3 +277,11 @@ lookup fails, why is it useful to stop there? Which request ID would you use
 to find the cause? A connection timeout is a clue. To test it, compare pool
 waits and CPU throttling during setup across repeated runs with one variable
 changed at a time.
+
+## Why a platform admin is separate from an operator
+
+An admin decides which hospital a staff member represents. The operator answers questions like “is the notification queue stuck?” Neither needs permission to book or check in residents. Follow a staff creation from frontend/src/Admin.tsx through the ADMIN router in server/src/app.ts to administration.ts and the restricted create_member function in server/sql/V10__administration.sql. The browser never chooses a privileged role.
+
+Try signing in as a staff member in one browser profile. From another profile, reassign that login to a second hospital as admin. Refresh the staff page. The old session carries an earlier revision and the API requires a new login. Merely disabling and re-enabling an account must not revive a copied session cookie.
+
+Interview exercise — draw the two possible outcomes when an administrator deactivates a hospital at the same time a staff member publishes its first future drive. Explain why checking the drive count before obtaining the clinic lock could leave a published drive at an inactive hospital.

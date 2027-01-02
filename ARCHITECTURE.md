@@ -31,6 +31,7 @@ No session affinity is required. Worker processes share the database, without HT
 
 ```mermaid
 erDiagram
+  accounts ||--o{ admin_history : administers
   clinics o|--o{ accounts : assigns
   clinics ||--o{ vaccination_drives : hosts
   vaccination_drives ||--o{ appointment_entries : receives
@@ -43,7 +44,7 @@ erDiagram
   accounts ||--o{ notification_inbox : reads
 ```
 
-The exact columns and constraints are in backend/src/main/resources/db/migration.
+The versioned SQL lives in backend/src/main/resources/db/migration and server/sql.
 V1 creates clinics and an index for district/location equality. Current substring
 search can still scan. V2 retains the reference Spring Session tables. V9 adds node_session for Express. V3 defines allocation and
 notifications. V4 creates restricted API and worker logins on a dedicated cluster.
@@ -54,7 +55,7 @@ function locks the drive without granting the worker permission to edit it.
 
 V5 seeds a singleton worker_heartbeat row. The worker updates last_seen with
 database time after an error-free expiration sweep, at most once per ten seconds.
-The API can read that timestamp but cannot write it. Micrometer reports its age
+The API can read that timestamp but cannot write it. The Node Prometheus client reports its age
 in seconds, or -1 before the first success. A shared row detects a complete sweep
 outage. It cannot identify a single failed replica or verify queue delivery.
 The audit trigger also runs with definer rights, so neither runtime can edit history. UUID keys identify rows, timestamps use timestamptz, and clinic
@@ -71,6 +72,13 @@ is also the corresponding outbox ID and the inbox deduplication key.
 | Access | Request | Result |
 |---|---|---|
 | Public | GET /csrf | JSON token for X-CSRF-TOKEN |
+| Guest with CSRF | POST /residents with username and password | 201 resident ID, no role or hospital fields |
+| Admin | GET /admin/summary | Active account and hospital counts plus booking totals |
+| Admin | GET /admin/hospitals, /admin/accounts, /admin/history | Search with q and cursor, up to 20 items and next |
+| Admin | POST /admin/hospitals, PUT /admin/hospitals/{id} | Create (201) with code or edit (200) without changing the code |
+| Admin | PATCH /admin/hospitals/{id}/status with active | 204 or 409 for a conflicting state or upcoming published drive |
+| Admin | POST /admin/staff with username, password, code | 201 on assignment to an active hospital |
+| Admin | PATCH /admin/accounts/{id} | 204 for active (boolean) or staff reassignment by hospital code, 409 if blocked |
 | Demo account | POST /session with form username and password, DELETE /session | 204, session cookie on login |
 | Authenticated | GET /me | ID, login, role and assigned clinic |
 | Resident or staff | GET /clinics?q= and /drives?q=&date=YYYY-MM-DD | Paged matches, staff drives scoped to assignment |
@@ -90,6 +98,16 @@ return 409. Closed windows return 422. Transient database failures can return 50
 Application error responses use application/problem+json with status, title and requestId. Match the X-Request-ID response header to local logs. Proxy errors can differ. Operators can GET /v3/api-docs or open /docs/ for Swagger UI. The specification is maintained in server/src/spec.ts. See frontend/tests/journey.spec.ts for contract checks.
 
 Staff summary now returns {items,total,counts,nextCursor}. Deploy the UI and API together. Supply size (1–500, default 100), an optional cursor from the previous page and ref for UUID substring search. Positions and six state counts cover the full authorized drive. Each request uses one consistent snapshot. Pages run newest queue number first.
+
+### Administration boundaries
+
+V10 stores hospital details on clinics. Name, region (state), district, location, address, six-digit pin and kind are required on the admin form. The code is immutable. Existing clinics receive generated codes and can fill in missing metadata when edited. Residents can browse active hospitals even before a drive is published. GET /drives accepts clinicId for an exact hospital filter.
+
+Only the one-shot migration can bootstrap ADMIN. POST /residents accepts only a username and password. Registration is limited to ten valid-format requests per minute per immediate peer, shared by clients behind the same proxy. Use aliases of 4–32 ASCII letters, digits, hyphens or underscores starting with a letter. BCrypt input is at least 12 characters and at most 72 bytes. Duplicate aliases and hospital codes return 409. Every write requires CSRF.
+
+Express checks current role, active status and session revision on each request. The API can invoke restricted account functions but cannot insert accounts directly or change password hashes. Reassignment and status changes bump the revision. Account changes, hospital changes and their administrative audit records share one transaction. Audit rows contain actor, action, a subject label and time, never passwords. The UI lists only staff and resident accounts. Admins cannot assume operator access or edit bookings.
+
+Publishing takes a shared clinic row lock. Deactivation holds an exclusive lock before checking future published drives in a fresh statement. Either a publish wins and the deactivation fails or the hospital closes and publication fails. Drafts and history remain. Inactive hospitals cannot acquire new staff or drives. Staff can still manage past check-ins. A resident with upcoming WAITING, OFFERED or CONFIRMED entries cannot be disabled. Membership checks take a shared account lock during booking, staff publication, drive creation and check-in.
 
 ## Allocation and fairness
 
@@ -125,7 +143,7 @@ earlier of the configured duration or cutoff. Expired acceptance fails even when
 the worker is down. Sweep or the next successful allocation reconciles stale rows.
 The default worker interval is one second. Rebooking after a terminal state uses a
 new key. Checked-in residents keep their places. Booking retries transient failures
-in fresh transactions up to three attempts with jitter. Other mutations return
+in fresh transactions up to three attempts with jitter. If the very first writer pool checkout times out in its queue, retry once with jitter before returning 503 on another timeout. The per-checkout limit remains three seconds. This can increase end-to-end latency under load. Other mutations return
 errors to the caller. Refresh before reissuing an ambiguous cancellation.
 
 ```mermaid

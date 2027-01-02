@@ -259,3 +259,124 @@ article .row:last-child {
     gap: 12px;
   }
 }
+
+.hint,
+.admin-summary p,
+.admin-record small {
+  color: #506578;
+  font-weight: 400;
+  font-size: 0.85rem;
+}
+.admin-summary {
+  margin: 0 0 2rem;
+}
+.admin-summary small {
+  color: #076a62;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.admin-summary dl {
+  margin: 12px 0 4px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  border-block: 1px solid #cddfdf;
+  padding: 16px 0;
+  gap: 12px;
+}
+.admin-summary dt {
+  font-size: 0.9rem;
+  color: #506578;
+  text-transform: capitalize;
+}
+.admin-summary dd {
+  font-weight: 700;
+  font-size: 1.55rem;
+  margin: 0;
+}
+.admin-toolbar,
+.admin-record {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.admin-record {
+  padding: 18px 22px;
+}
+.admin-record h2 {
+  font-size: 1.1rem;
+}
+.admin-record > div {
+  min-width: 0;
+}
+.admin-record .row:last-child {
+  padding: 0;
+  gap: 4px;
+}
+.admin-record .enabled,
+.admin-record .disabled {
+  background: #daf3eb;
+  color: #11594e;
+  border-radius: 5px;
+  font-size: 0.8rem;
+  padding: 2px 8px;
+}
+.admin-record .disabled {
+  background: #e4ebef;
+  color: #465768;
+}
+.admin-toolbar form {
+  flex: 1;
+  max-width: 510px;
+}
+.admin-toolbar input {
+  flex: 1;
+  margin: 0;
+  min-width: 150px;
+}
+.admin-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+.admin-fields select {
+  display: block;
+  width: 100%;
+  border: 1px solid #afc3cd;
+  background: white;
+  padding: 11px;
+  border-radius: 7px;
+  margin: 6px 0;
+}
+.admin-editor {
+  max-width: 760px;
+}
+.success {
+  color: #11594e;
+  background: #daf3eb;
+  padding: 12px 16px;
+  margin: 0 0 1rem;
+}
+@media (max-width: 740px) {
+  .admin-summary dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .admin-summary dt {
+    font-size: 0.82rem;
+  }
+  .admin-fields {
+    grid-template-columns: 100%;
+  }
+  .admin-record {
+    padding: 14px;
+  }
+  .admin-record .plain {
+    font-size: 14px;
+    padding: 7px;
+  }
+  .admin-toolbar form {
+    flex-basis: 100%;
+  }
+}

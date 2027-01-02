@@ -1,13 +1,16 @@
 export type User = {
   id: string;
   login: string;
-  role: "RESIDENT" | "STAFF" | "OPERATOR";
+  role: "RESIDENT" | "STAFF" | "OPERATOR" | "ADMIN";
 };
 export type Drive = {
   id: string;
   name: string;
   district: string;
   location: string;
+  pin?: string;
+  active?: boolean;
+  address?: string;
   capacity: number;
   starts_at: string;
   remaining: number;
